@@ -83,6 +83,32 @@ function toAuthInfo(
 	}
 }
 
+const SECURITY_HEADERS: ReadonlyArray<readonly [string, string]> = [
+	['strict-transport-security', 'max-age=63072000; includeSubDomains'],
+	['x-content-type-options', 'nosniff'],
+	['x-frame-options', 'DENY'],
+	['referrer-policy', 'no-referrer'],
+]
+
+function applySecurityHeaders(response: Response): Response {
+	try {
+		for (const [name, value] of SECURITY_HEADERS) {
+			response.headers.set(name, value)
+		}
+		return response
+	} catch {
+		const headers = new Headers(response.headers)
+		for (const [name, value] of SECURITY_HEADERS) {
+			headers.set(name, value)
+		}
+		return new Response(response.body, {
+			status: response.status,
+			statusText: response.statusText,
+			headers,
+		})
+	}
+}
+
 function isLoopbackHost(hostname: string): boolean {
 	return (
 		hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]'
@@ -95,7 +121,10 @@ function requestOriginAllowed(request: Request, resource: URL) {
 	if (origin === resource.origin) return true
 	if (!isLoopbackHost(resource.hostname)) return false
 	try {
-		return isLoopbackHost(new URL(origin).hostname)
+		const parsed = new URL(origin)
+		if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+			return false
+		return isLoopbackHost(parsed.hostname)
 	} catch {
 		return false
 	}
@@ -129,6 +158,10 @@ export function resetLeavingRotationForTests(): void {
 
 export async function createApp(config: Config, fetcher: typeof fetch = fetch) {
 	const app = new Hono()
+	app.use('*', async (c, next) => {
+		await next()
+		c.res = applySecurityHeaders(c.res)
+	})
 	app.use('*', async (c, next) => {
 		if (c.req.header('cookie'))
 			return c.json(

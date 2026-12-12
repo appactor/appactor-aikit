@@ -2,8 +2,13 @@
 [extend]
 useDefault = true
 
-[allowlist]
-description = "Test fixtures (no real credentials)"
+[[allowlists]]
+description = "Test fixture idempotency key (no real credentials)"
+condition = "AND"
+paths = [
+  '''^tests/package-lookup-key-parity\.test\.ts$''',
+]
+regexTarget = "secret"
 regexes = [
-  '''idem_key_12345''',
+  '''^idem_key_12345$''',
 ]

@@ -542,6 +542,80 @@ describe('MCP HTTP app', () => {
 			body: '{}',
 		})
 		expect(loopback.status).toBe(401)
+
+		const ipv6Loopback = await localApp.request('http://127.0.0.1:3001/mcp', {
+			method: 'POST',
+			headers: {
+				origin: 'https://[::1]:5173',
+				'content-type': 'application/json',
+			},
+			body: '{}',
+		})
+		expect(ipv6Loopback.status).toBe(401)
+
+		for (const badOrigin of [
+			'https://localhost.evil.com',
+			'http://localhost.:5173',
+			'null',
+			'capacitor://localhost',
+			'app://localhost',
+			'evil://127.0.0.1',
+			'ws://localhost:5173',
+			'file://localhost/etc/passwd',
+		]) {
+			const res = await localApp.request('http://127.0.0.1:3001/mcp', {
+				method: 'POST',
+				headers: {
+					origin: badOrigin,
+					'content-type': 'application/json',
+				},
+				body: '{}',
+			})
+			expect(res.status).toBe(403)
+		}
+	})
+
+	test('attaches HTTP security headers across discovery, health, error, and MCP responses', async () => {
+		const fixture = await testConfig()
+		const token = await issueAccessToken(fixture, 'workspace:read')
+		const responses = await Promise.all([
+			fixture.app.request('https://mcp.example.com/health'),
+			fixture.app.request(
+				'https://mcp.example.com/.well-known/oauth-protected-resource',
+			),
+			fixture.app.request('https://mcp.example.com/mcp', { method: 'GET' }),
+			fixture.app.request('https://mcp.example.com/mcp', {
+				method: 'POST',
+				headers: { cookie: 'session=abc' },
+				body: '{}',
+			}),
+			fixture.app.request('https://mcp.example.com/mcp', {
+				method: 'POST',
+				headers: {
+					authorization: `Bearer ${token}`,
+					'content-type': 'application/json',
+					accept: 'application/json, text/event-stream',
+					'mcp-method': 'tools/list',
+					'mcp-protocol-version': '2026-07-28',
+				},
+				body: JSON.stringify({
+					jsonrpc: '2.0',
+					id: 99,
+					method: 'tools/list',
+					params: { _meta: modernMeta() },
+				}),
+			}),
+		])
+
+		expect(responses.map((r) => r.status)).toEqual([200, 200, 405, 400, 200])
+		for (const response of responses) {
+			expect(response.headers.get('strict-transport-security')).toBe(
+				'max-age=63072000; includeSubDomains',
+			)
+			expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+			expect(response.headers.get('x-frame-options')).toBe('DENY')
+			expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+		}
 	})
 })
 
