@@ -1,0 +1,9 @@
+# gitleaks config for appactor-mcp: default rules plus a narrow allowlist for test fixtures (not secrets).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures (no real credentials)"
+regexes = [
+  '''idem_key_12345''',
+]
