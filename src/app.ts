@@ -83,11 +83,22 @@ function toAuthInfo(
 	}
 }
 
+function isLoopbackHost(hostname: string): boolean {
+	return (
+		hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]'
+	)
+}
+
 function requestOriginAllowed(request: Request, resource: URL) {
 	const origin = request.headers.get('origin')
 	if (!origin) return true
 	if (origin === resource.origin) return true
-	return resource.hostname === '127.0.0.1' || resource.hostname === 'localhost'
+	if (!isLoopbackHost(resource.hostname)) return false
+	try {
+		return isLoopbackHost(new URL(origin).hostname)
+	} catch {
+		return false
+	}
 }
 
 function validMetricsToken(request: Request, expected: string | undefined) {

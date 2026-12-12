@@ -69,7 +69,9 @@ export const TOOL_SCOPES: Record<string, McpScope> = {
 	manage_apple_ads_negative_keywords: 'workspace:write',
 }
 
+const TOOL_SCOPE_MAP = new Map<string, McpScope>(Object.entries(TOOL_SCOPES))
+
 export function requiredScopeForRequest(request: Request): McpScope {
 	const tool = request.headers.get('mcp-name')
-	return (tool && TOOL_SCOPES[tool]) || 'workspace:read'
+	return (tool && TOOL_SCOPE_MAP.get(tool)) || 'workspace:read'
 }

@@ -483,6 +483,66 @@ describe('MCP HTTP app', () => {
 		})
 		expect(response.status).toBe(401)
 	})
+
+	test('ignores Object.prototype keys in mcp-name header without crashing', async () => {
+		const fixture = await testConfig()
+		for (const protoName of [
+			'toString',
+			'constructor',
+			'__proto__',
+			'valueOf',
+		]) {
+			const response = await fixture.app.request(
+				'https://mcp.example.com/mcp',
+				{
+					method: 'POST',
+					headers: {
+						'content-type': 'application/json',
+						'mcp-method': 'tools/call',
+						'mcp-name': protoName,
+						'mcp-protocol-version': '2026-07-28',
+					},
+					body: JSON.stringify({
+						jsonrpc: '2.0',
+						id: 5,
+						method: 'tools/call',
+						params: { name: protoName, arguments: {}, _meta: modernMeta() },
+					}),
+				},
+			)
+			expect(response.status).toBe(401)
+			expect(response.headers.get('www-authenticate')).toContain(
+				'workspace:read',
+			)
+		}
+	})
+
+	test('rejects non-loopback cross-origin requests even when resource is localhost', async () => {
+		const fixture = await testConfig()
+		const localApp = await createApp({
+			...fixture.config,
+			MCP_RESOURCE_URL: 'http://127.0.0.1:3001/mcp',
+		})
+		const evil = await localApp.request('http://127.0.0.1:3001/mcp', {
+			method: 'POST',
+			headers: {
+				origin: 'https://evil.example',
+				'content-type': 'application/json',
+			},
+			body: '{}',
+		})
+		expect(evil.status).toBe(403)
+
+		const loopback = await localApp.request('http://127.0.0.1:3001/mcp', {
+			method: 'POST',
+			headers: {
+				origin: 'http://localhost:5173',
+				'content-type': 'application/json',
+			},
+			body: '{}',
+		})
+		expect(loopback.status).toBe(401)
+	})
 })
 
 async function readJsonRpcBody(response: Response): Promise<{
