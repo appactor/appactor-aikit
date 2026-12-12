@@ -27,7 +27,10 @@ export async function createMcpAppFixture(
 		LOG_LEVEL: 'error',
 		MCP_RESOURCE_URL: 'https://mcp.example.com/mcp',
 		MCP_AUTH_ISSUER: 'https://auth.example.com',
-		MCP_AUTH_JWKS_URL: new URL('/jwks', jwks.url).toString(),
+		MCP_AUTH_JWKS_URL: new URL(
+			`/jwks/${crypto.randomUUID()}`,
+			jwks.url,
+		).toString(),
 		APPACTOR_API_URL: 'https://api.example.com',
 		MCP_INTERNAL_JWT_PRIVATE_KEY: await exportPKCS8(internalKeys.privateKey),
 		MCP_INTERNAL_JWT_KEY_ID: 'internal-test',
