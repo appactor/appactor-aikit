@@ -12,6 +12,16 @@ const valid = {
 describe('loadConfig', () => {
 	test('applies bounded operational defaults', () => {
 		const config = loadConfig(valid)
+		expect(config.MCP_MAX_REQUEST_BODY_BYTES).toBe(1_048_576)
+		expect(config.MCP_TOOL_TIMEOUT_MS).toBe(30_000)
+		expect(config.MCP_MAX_CONCURRENT_TOOL_CALLS).toBe(64)
+		for (const key of [
+			'MCP_MAX_REQUEST_BODY_BYTES',
+			'MCP_TOOL_TIMEOUT_MS',
+			'MCP_MAX_CONCURRENT_TOOL_CALLS',
+		]) {
+			expect(() => loadConfig({ ...valid, [key]: '0' })).toThrow()
+		}
 		expect(config.PORT).toBe(3100)
 		expect(config.MCP_INTERNAL_JWT_ISSUER).toBe('appactor-mcp')
 		expect(config.APPACTOR_API_TIMEOUT_MS).toBe(35_000)

@@ -12,6 +12,7 @@ import {
 	OAUTH_SCOPES_ADVERTISED,
 	requiredScopeForRequest,
 } from './scopes'
+import { createToolBudget } from './tool-runtime'
 
 function claimScopes(value: unknown): string[] {
 	if (typeof value === 'string') return value.split(/\s+/).filter(Boolean)
@@ -142,6 +143,41 @@ function validMetricsToken(request: Request, expected: string | undefined) {
 	)
 }
 
+// Verify bytes before handing the raw request to OAuth and the transport.
+// Content-Length alone misses chunked uploads and can understate the body.
+async function boundedRequest(
+	request: Request,
+	limit: number,
+): Promise<Request | null> {
+	if (Number(request.headers.get('content-length')) > limit) return null
+	if (!request.body) return request
+	const reader = request.body.getReader()
+	// Coalesce tiny chunks instead of retaining a JS allocation per byte.
+	const body = new Bun.ArrayBufferSink()
+	body.start()
+	let size = 0
+	try {
+		while (true) {
+			const { done, value } = await reader.read()
+			if (done) break
+			size += value.byteLength
+			if (size > limit) {
+				void reader.cancel().catch(() => {})
+				return null
+			}
+			body.write(value)
+		}
+	} finally {
+		reader.releaseLock()
+	}
+	return new Request(request.url, {
+		method: request.method,
+		headers: request.headers,
+		signal: request.signal,
+		body: body.end(),
+	})
+}
+
 let leavingRotation = false
 
 export function leaveRotation(): void {
@@ -182,9 +218,12 @@ export async function createApp(config: Config, fetcher: typeof fetch = fetch) {
 	const resource = new URL(config.MCP_RESOURCE_URL)
 	// Default `legacy: 'stateless'` keeps 2025-era clients (current Claude and
 	// Codex releases) working alongside the 2026-07-28 per-request protocol.
-	const mcpHandler = createMcpHandler((context) =>
-		createAppActorMcpServer(api, context.authInfo),
-	)
+	const budget = createToolBudget(config, api)
+	const mcpHandler = createMcpHandler((context) => {
+		const server = createAppActorMcpServer(api, context.authInfo)
+		server.server.use('tools/call', budget)
+		return server
+	})
 	const jwksReachable = createJwksReachabilityProbe(config.MCP_AUTH_JWKS_URL)
 	const createProtectedHandler = (requiredScope: string) =>
 		createMcpProtectedRequestHandler(
@@ -244,12 +283,20 @@ export async function createApp(config: Config, fetcher: typeof fetch = fetch) {
 			requests.inc({ route: 'mcp', status: 'rejected' })
 			return c.json({ error: 'Invalid host or origin.' }, 403)
 		}
-		const scope = requiredScopeForRequest(c.req.raw)
+		const request = await boundedRequest(
+			c.req.raw,
+			config.MCP_MAX_REQUEST_BODY_BYTES,
+		)
+		if (!request) {
+			requests.inc({ route: 'mcp', status: '413' })
+			return c.json({ error: 'Payload Too Large' }, 413)
+		}
+		const scope = requiredScopeForRequest(request)
 		const handler = protectedHandlers.get(scope)
 		if (!handler) return c.json({ error: 'Unsupported MCP scope.' }, 500)
 		let response: Response
 		try {
-			response = await handler(c.req.raw)
+			response = await handler(request)
 		} catch (error) {
 			// Token verification infrastructure failures (JWKS unreachable, upstream
 			// 5xx) are not client errors; surface them as a retryable 503.

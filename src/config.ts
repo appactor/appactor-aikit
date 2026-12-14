@@ -16,6 +16,24 @@ const ConfigSchema = z
 		MCP_INTERNAL_JWT_ISSUER: z.string().min(1).default('appactor-mcp'),
 		MCP_INTERNAL_JWT_AUDIENCE: z.string().min(1).default('appactor-api'),
 		MCP_METRICS_AUTH_TOKEN: z.string().min(32).optional(),
+		MCP_MAX_REQUEST_BODY_BYTES: z.coerce
+			.number()
+			.int()
+			.min(1)
+			.max(16_777_216)
+			.default(1_048_576),
+		MCP_TOOL_TIMEOUT_MS: z.coerce
+			.number()
+			.int()
+			.min(1)
+			.max(60_000)
+			.default(30_000),
+		MCP_MAX_CONCURRENT_TOOL_CALLS: z.coerce
+			.number()
+			.int()
+			.min(1)
+			.max(1024)
+			.default(64),
 		APPACTOR_API_TIMEOUT_MS: z.coerce
 			.number()
 			.int()

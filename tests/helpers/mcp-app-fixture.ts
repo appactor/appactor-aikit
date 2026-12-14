@@ -10,6 +10,14 @@ export function stopTestServers() {
 
 export async function createMcpAppFixture(
 	fetcher?: (request: Request) => Promise<Response>,
+	limits: Partial<
+		Pick<
+			Config,
+			| 'MCP_MAX_REQUEST_BODY_BYTES'
+			| 'MCP_TOOL_TIMEOUT_MS'
+			| 'MCP_MAX_CONCURRENT_TOOL_CALLS'
+		>
+	> = {},
 ) {
 	const oauthKeys = await generateKeyPair('ES256', { extractable: true })
 	const internalKeys = await generateKeyPair('ES256', { extractable: true })
@@ -36,6 +44,10 @@ export async function createMcpAppFixture(
 		MCP_INTERNAL_JWT_KEY_ID: 'internal-test',
 		MCP_INTERNAL_JWT_ISSUER: 'appactor-mcp',
 		MCP_INTERNAL_JWT_AUDIENCE: 'appactor-api',
+		MCP_MAX_REQUEST_BODY_BYTES: 1_048_576,
+		MCP_TOOL_TIMEOUT_MS: 30_000,
+		MCP_MAX_CONCURRENT_TOOL_CALLS: 64,
+		...limits,
 		APPACTOR_API_TIMEOUT_MS: 1_000,
 		SHUTDOWN_UNROUTE_DELAY_MS: 3_500,
 	}

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { type z as Zod, ZodError, z } from 'zod'
 import type { Config } from './config'
 import {
@@ -146,6 +147,8 @@ function appleAdsSelectorQuery(selector: AppleAdsSelector) {
 }
 
 export class AppActorApiClient {
+	// One shared client serves every request, including concurrent calls in a batch.
+	readonly toolSignal = new AsyncLocalStorage<AbortSignal>()
 	private readonly signer: InternalTokenSigner
 
 	constructor(
@@ -167,6 +170,10 @@ export class AppActorApiClient {
 		responseSchema?: Zod.ZodType<T>,
 	): Promise<T> {
 		const controller = new AbortController()
+		const tool = this.toolSignal.getStore()
+		const signal = tool
+			? AbortSignal.any([controller.signal, tool])
+			: controller.signal
 		const timeout = setTimeout(
 			() => controller.abort(),
 			this.config.APPACTOR_API_TIMEOUT_MS,
@@ -179,6 +186,7 @@ export class AppActorApiClient {
 				target: canonicalRequestTarget(url),
 				bodySha256: await sha256Hex(requestBody),
 			})
+			signal.throwIfAborted()
 			const response = await this.fetcher(
 				new Request(url, {
 					method,
@@ -188,13 +196,14 @@ export class AppActorApiClient {
 						authorization: `Bearer ${token}`,
 						...(requestBody ? { 'content-type': 'application/json' } : {}),
 					},
-					signal: controller.signal,
+					signal,
 				}),
 			)
 			const responseBody = (await response.json().catch(() => null)) as
 				| ApiEnvelope<T>
 				| ApiErrorEnvelope
 				| null
+			signal.throwIfAborted()
 			if (!response.ok || !responseBody || !('data' in responseBody)) {
 				const error =
 					responseBody && 'error' in responseBody
@@ -213,6 +222,8 @@ export class AppActorApiClient {
 				? responseSchema.parse(responseBody.data)
 				: responseBody.data
 		} catch (error) {
+			if (tool?.aborted && tool.reason instanceof AppActorApiError)
+				throw tool.reason
 			if (error instanceof AppActorApiError) throw error
 			if (error instanceof ZodError) {
 				throw new AppActorApiError(
