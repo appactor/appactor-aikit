@@ -219,11 +219,14 @@ export async function createApp(config: Config, fetcher: typeof fetch = fetch) {
 	// Default `legacy: 'stateless'` keeps 2025-era clients (current Claude and
 	// Codex releases) working alongside the 2026-07-28 per-request protocol.
 	const budget = createToolBudget(config, api)
-	const mcpHandler = createMcpHandler((context) => {
-		const server = createAppActorMcpServer(api, context.authInfo)
-		server.server.use('tools/call', budget)
-		return server
-	})
+	const mcpHandler = createMcpHandler(
+		(context) => {
+			const server = createAppActorMcpServer(api, context.authInfo)
+			server.server.use('tools/call', budget)
+			return server
+		},
+		{ maxRequestBodySize: config.MCP_MAX_REQUEST_BODY_BYTES },
+	)
 	const jwksReachable = createJwksReachabilityProbe(config.MCP_AUTH_JWKS_URL)
 	const createProtectedHandler = (requiredScope: string) =>
 		createMcpProtectedRequestHandler(

@@ -52,6 +52,18 @@ test('rejects announced and streamed oversize bodies before authentication', asy
 	).toBe(401)
 })
 
+test('a configured body limit above 4 MiB also reaches the MCP transport', async () => {
+	const fixture = await createMcpAppFixture(undefined, {
+		MCP_MAX_REQUEST_BODY_BYTES: 5 * 1024 * 1024,
+	})
+	const token = await issueAccessToken(fixture, 'workspace:read')
+	const response = await mcpRpc(fixture, token, 'tools/list', {
+		_meta: { ...modernMeta(), padding: 'x'.repeat(4 * 1024 * 1024) },
+	})
+	expect(response.status).toBe(200)
+	expect((await response.json()).result.tools.length).toBeGreaterThan(0)
+})
+
 test('tool deadline aborts the upstream request and returns a bounded MCP failure', async () => {
 	let aborted = false
 	const fixture = await createMcpAppFixture(
