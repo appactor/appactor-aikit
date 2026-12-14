@@ -35,7 +35,8 @@ const shutdown = async (signal: string) => {
 	leaveRotation()
 	await Bun.sleep(config.SHUTDOWN_UNROUTE_DELAY_MS)
 
-	server.stop()
+	// Bun resolves stop(false) only after open HTTP responses finish.
+	await server.stop(false)
 	console.info(
 		JSON.stringify({
 			level: 'info',

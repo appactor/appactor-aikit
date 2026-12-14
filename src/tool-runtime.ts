@@ -1,5 +1,6 @@
-import type { AuthInfo } from '@modelcontextprotocol/server'
-import { AppActorApiError } from './appactor-api'
+import type { AuthInfo, McpServer } from '@modelcontextprotocol/server'
+import { type AppActorApiClient, AppActorApiError } from './appactor-api'
+import type { Config } from './config'
 
 export const READ_TOOL_ANNOTATIONS = {
 	readOnlyHint: true,
@@ -104,5 +105,52 @@ export function errorResult(error: unknown, idempotentWrite = false) {
 					: `${message}${waitHint}`,
 			},
 		],
+	}
+}
+
+// Installed on each stateless server, with one counter for the whole app.
+// Dispatch by the decoded method so legacy requests and batch entries have
+// the same budget even when the optional MCP headers are absent.
+export function createToolBudget(
+	config: Config,
+	api: AppActorApiClient,
+): Parameters<McpServer['server']['use']>[1] {
+	let active = 0
+	return async (request, ctx, next) => {
+		if (active >= config.MCP_MAX_CONCURRENT_TOOL_CALLS) {
+			return errorResult(
+				new AppActorApiError(
+					'Tool capacity reached. Retry after a short delay.',
+					503,
+					'TOOL_BUSY',
+				),
+			)
+		}
+		active++
+		const deadline = new AbortController()
+		const signal = AbortSignal.any([ctx.mcpReq.signal, deadline.signal])
+		const timeout = new AppActorApiError(
+			'Tool timed out. A write may have completed. Check its result before retrying and reuse the same idempotency key.',
+			504,
+			'TOOL_TIMEOUT',
+		)
+		let timer: ReturnType<typeof setTimeout>
+		const expired = new Promise<ReturnType<typeof errorResult>>((resolve) => {
+			timer = setTimeout(() => {
+				resolve(errorResult(timeout))
+				deadline.abort(timeout)
+			}, config.MCP_TOOL_TIMEOUT_MS)
+		})
+		// Return promptly on timeout but retain the slot until the underlying
+		// work actually settles, even if an upstream ignores cancellation.
+		const work = api.toolSignal.run(signal, async () => {
+			try {
+				return await next(request, ctx)
+			} finally {
+				clearTimeout(timer)
+				active--
+			}
+		})
+		return Promise.race([work, expired])
 	}
 }

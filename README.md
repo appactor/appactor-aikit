@@ -168,3 +168,10 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md).
 ## Licence
 
 MIT — see [LICENSE](./LICENSE).
+
+### Request limits and rollout
+
+- `MCP_MAX_REQUEST_BODY_BYTES` defaults to 1,048,576 bytes. Larger POST bodies receive HTTP 413 before OAuth or JSON parsing.
+- `MCP_MAX_CONCURRENT_TOOL_CALLS` defaults to 64 across sessions. Excess calls get a retryable MCP tool error (`TOOL_BUSY`, status 503) without entering a queue.
+- `MCP_TOOL_TIMEOUT_MS` defaults to 30,000 ms per tool. The earlier of this deadline and the API timeout cancels upstream I/O. After `TOOL_TIMEOUT`, check write outcomes and reuse the original idempotency key. Capacity is released when work settles.
+- Rollout application 21 checks `GET /health` for HTTP 200. SIGINT and SIGTERM switch it to 503 immediately. The listener stays up for `SHUTDOWN_UNROUTE_DELAY_MS` (3,500 ms by default), then stops accepting connections and waits for active responses. Keep the unroute delay and maximum call time within the container stop grace period.
