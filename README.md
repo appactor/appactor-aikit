@@ -175,3 +175,16 @@ MIT — see [LICENSE](./LICENSE).
 - `MCP_MAX_CONCURRENT_TOOL_CALLS` defaults to 64 across sessions. Excess calls get a retryable MCP tool error (`TOOL_BUSY`, status 503) without entering a queue.
 - `MCP_TOOL_TIMEOUT_MS` defaults to 30,000 ms per tool. The earlier of this deadline and the API timeout cancels upstream I/O. After `TOOL_TIMEOUT`, check write outcomes and reuse the original idempotency key. Capacity is released when work settles.
 - Rollout application 21 checks `GET /health` for HTTP 200. SIGINT and SIGTERM switch it to 503 immediately. The listener stays up for `SHUTDOWN_UNROUTE_DELAY_MS` (3,500 ms by default), then stops accepting connections and waits for active responses. Keep the unroute delay and maximum call time within the container stop grace period.
+
+Production rollouts are intentionally operator-initiated. Public CI runs tests
+without production deployment credentials. After CI passes for the exact
+revision on main, an operator starts the managed canary rollout pinned to that
+commit. Check the running image revision, the digest of the deployed app.ts
+against the tested source, and health before advancing to the second instance.
+Stop and roll back to the last healthy revision if a gate fails. After promotion
+verify both instances and the public health endpoint. A Git push alone does
+not authorize a production release.
+
+The concurrency limit returns an MCP tool result with `isError: true` and
+`TOOL_BUSY` in the JSON-RPC response. The 503 in that result describes the
+tool failure and does not require an HTTP 503 from the transport.
