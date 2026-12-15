@@ -183,7 +183,7 @@ describe('MCP controlled write responses', () => {
 			[
 				CreateAppResponseSchema,
 				succeeded('create', {
-					app: { ...app, webhookSecret: 'must-not-leak' },
+					app: { ...app, internalSigningSecret: 'must-not-leak' },
 					publicApiKey: 'pk_public',
 				}),
 			],

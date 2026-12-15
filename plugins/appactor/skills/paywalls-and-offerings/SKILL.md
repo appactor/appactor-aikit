@@ -196,9 +196,8 @@ be applied silently.
 
 No catalog deletes — a product, entitlement, offering or package cannot be
 removed from here. No entitlement detach, no direct "make this offering current"
-without the preview step, no credential upload, no key rotation, no webhook
-secret management, no editing a customer's entitlements by hand. Those stay in
-the dashboard on purpose. If a task needs one of them, say so and point at the
+without the preview step, no credential upload, no key rotation, no editing a
+customer's entitlements by hand. Those stay in the dashboard on purpose. If a task needs one of them, say so and point at the
 dashboard rather than looking for a workaround.
 
 To take a package off a paywall without the dashboard, set `isActive: false` on

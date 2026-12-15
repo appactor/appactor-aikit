@@ -56,8 +56,6 @@ Ordering rules that are easy to get wrong:
 - `enableSearchAdsTracking()` must be called **before** `configure` (iOS only).
   It stages options; the native call runs right after configure succeeds and a
   failure there is swallowed, so configure never rejects because of it.
-- `enableInstallReferrer()` must be called **after** `configure`. It is a no-op
-  on iOS.
 - `configure` re-registers the platform method-call handler, which is what keeps
   events flowing across a Dart hot restart.
 
@@ -219,14 +217,10 @@ without the network. `getCachedCustomerInfo()` and `getCachedOfferings()` return
 the last synced snapshots. `AppActorCustomerInfo.isComputedOffline` tells you a
 snapshot was derived locally.
 
-## Attributes and attribution
+## Attributes
 
 `setAttributes`, `setAttribute`, `unsetAttribute`, `setEmail`, `setDisplayName`,
-`setPhoneNumber`, `setPushToken`, `collectDeviceIdentifiers`, and the
-integration-identifier helpers (`setAppsflyerID`, `setAdjustID`, `setBranchID`,
-`setFirebaseAppInstanceID`, `setOneSignalID`) all live on `AppActor.instance`.
-Attribution fields are `updateAttribution`, `setMediaSource`, `setCampaign`,
-`setAdGroup`, `setAd`, `setKeyword`, `setCreative`.
+and `setPhoneNumber` all live on `AppActor.instance`.
 
 ## Related
 

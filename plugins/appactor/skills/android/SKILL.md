@@ -52,13 +52,6 @@ from `Application.onCreate` inside a scope.
 Response-signature verification is on by default and is not configurable from
 `AppActorOptions` — the SDK always requires signed responses.
 
-Google Play Install Referrer tracking is opt-in and must be called **after**
-configure:
-
-```kotlin
-AppActor.enableInstallReferrer()
-```
-
 ## Identity
 
 ```kotlin
@@ -216,15 +209,10 @@ val capabilities = AppActor.getStoreCapabilities()
 val storefront = AppActor.getStorefront()
 ```
 
-## Attributes and attribution
+## Attributes
 
 `setAttributes`, `setAttribute`, `unsetAttribute`, `setEmail`, `setDisplayName`,
-`setPhoneNumber`, `setPushToken`, `collectDeviceIdentifiers`,
-`setIntegrationIdentifier` / `unsetIntegrationIdentifier` (String or
-`AppActorIntegrationIdentifier` overloads), plus `setAppsflyerID`,
-`setAdjustID`, `setBranchID`, `setFirebaseAppInstanceID`, `setOneSignalID`.
-Attribution: `updateAttribution`, `setMediaSource`, `setCampaign`, `setAdGroup`,
-`setAd`, `setKeyword`, `setCreative`.
+and `setPhoneNumber`.
 
 ## Java callers
 

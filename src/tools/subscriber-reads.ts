@@ -34,7 +34,7 @@ export function registerSubscriberReadTools(
 		{
 			title: 'Get AppActor Subscriber',
 			description:
-				'Look up one AppActor subscriber by their exact app user ID and read their entitlements, subscription status, and recent purchases. Matching is exact, so this tool cannot list or browse a customer base. Custom attributes, email, phone, push tokens, and integration identifiers are never returned. Requires subscribers:read plus the AppActor subscribers.read permission on the app.',
+				'Look up one AppActor subscriber by their exact app user ID and read their entitlements, subscription status, and recent purchases. Matching is exact, so this tool cannot list or browse a customer base. Custom attributes, email, and phone are never returned. Requires subscribers:read plus the AppActor subscribers.read permission on the app.',
 			inputSchema: SubscriberRequestSchema,
 			outputSchema: SubscriberResponseSchema,
 			annotations: READ_TOOL_ANNOTATIONS,

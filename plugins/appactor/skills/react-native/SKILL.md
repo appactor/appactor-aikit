@@ -42,12 +42,10 @@ The first argument is a `string` key or an `AppActorPlatformKeys` instance when
 iOS and Android use different public keys. `configure` resolves once native
 startup has completed — `await` it before any other call.
 
-Ordering rules:
+Ordering rule:
 
 - `AppActor.instance.enableSearchAdsTracking(options?)` must be called **before**
   `configure`. It stages options that are applied natively after configure.
-- `await AppActor.instance.enableInstallReferrer()` must be called **after**
-  `configure`. It is a no-op on iOS.
 
 Several methods are iOS-only and throw `UnsupportedError` on Android:
 `presentOfferCodeRedeemSheet`, `getAsaDiagnostics`,

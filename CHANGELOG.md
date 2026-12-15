@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0
+
+- **Breaking**: Remove all third-party integration, ad identifier, ad consent / IAB TCF, general attribution, Play Install Referrer, and provider push-forwarding guidance from the iOS, Android, Flutter, React Native, paywall, remote config, and workspace skills, and remove retired integration fields from subscriber read tools.
+- Preserve Apple Ads / Apple Search Ads tools and guidance, core payment/entitlement/catalog/experiment workflows, custom attributes, and refund consent.
+
 ## 0.7.0
 
 - **Apple Ads campaign and ad group deletes need `workspace:delete`, a preview

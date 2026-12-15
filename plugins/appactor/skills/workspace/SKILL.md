@@ -271,8 +271,8 @@ and purchase history. There is no undo and no soft delete.
 No catalog deletes — not products, entitlements, offerings or packages — and no
 remote config or experiment deletes. No entitlement detach, no direct "set
 current offering" without the preview step, no credential upload or reveal, no
-key rotation, no webhook secret management, no editing a customer's entitlements
-or token balance by hand, and no generic raw-admin-request escape hatch.
+key rotation, no editing a customer's entitlements or token balance by hand, and
+no generic raw-admin-request escape hatch.
 
 Store credentials themselves are still dashboard-only: no upload, no reveal, no
 rotation. `create_app` and `update_app` can *bind* an existing credential by

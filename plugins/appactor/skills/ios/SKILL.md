@@ -232,14 +232,10 @@ try await AppActor.shared.presentOfferCodeRedeemSheet()
 let diagnostics = await AppActor.shared.asaDiagnostics()
 ```
 
-## Attributes and attribution
+## Attributes
 
-`setAttributes`, `setAttribute`, `setEmail`, `setDisplayName`, `setPhoneNumber`,
-`setPushToken` (accepts `Data` or `String`), `collectDeviceIdentifiers`, and the
-integration-identifier helpers (`setAppsflyerID`, `setAdjustID`, `setBranchID`,
-`setFirebaseAppInstanceID`, `setOneSignalID`). Attribution setters:
-`setMediaSource`, `setCampaign`, `setAdGroup`, `setAd`, `setKeyword`,
-`setCreative`.
+`setAttributes`, `setAttribute`, `unsetAttribute`, `setEmail`, `setDisplayName`,
+and `setPhoneNumber`.
 
 ## The bridge
 
