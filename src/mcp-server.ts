@@ -1,5 +1,6 @@
 import { type AuthInfo, McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
+import pkg from '../package.json' with { type: 'json' }
 import type { AppActorApiClient } from './appactor-api'
 import {
 	AnalyticsRequestSchema,
@@ -43,7 +44,7 @@ export function createAppActorMcpServer(
 	authInfo?: AuthInfo,
 ) {
 	const server = new McpServer(
-		{ name: 'appactor-mcp', version: '0.1.0' },
+		{ name: 'appactor-mcp', version: pkg.version },
 		{ instructions: SERVER_INSTRUCTIONS },
 	)
 

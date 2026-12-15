@@ -148,4 +148,22 @@ describe.each(skillNames)('skill %s', (skillName) => {
 			expect(skillNames).toContain(name)
 		}
 	})
+
+	test('does not recommend removed third-party integration or ad-id APIs', () => {
+		const removedApis = [
+			'setIntegrationIdentifier',
+			'unsetIntegrationIdentifier',
+			'setCustomIntegrationIdentifier',
+			'updateAttribution',
+			'setPushToken',
+			'collectIabTcfConsent',
+			'collectAttributionFromUrl',
+			'collectDeviceIdentifiers',
+			'setAdConsent',
+			'enableInstallReferrer',
+		]
+		for (const api of removedApis) {
+			expect(source).not.toContain(api)
+		}
+	})
 })

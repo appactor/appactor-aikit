@@ -24,9 +24,8 @@ The detail response gives you `summary.status` (`active` / `trialing` /
 `summary.hasCancellation`, every entitlement record with its store, product,
 period type, renewal state and expiry, and the recent transactions.
 
-Custom attributes, email, phone, push tokens, integration identifiers, and token
-ledgers are deliberately **not** returned. If a question needs those, it needs
-the dashboard.
+Custom attributes, email, phone, and token ledgers are deliberately **not**
+returned. If a question needs those, it needs the dashboard.
 
 ## "I paid but I don't have access"
 

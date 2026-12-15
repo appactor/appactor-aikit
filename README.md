@@ -122,8 +122,8 @@ apps.
 An app's store credential and Apple Ads connection can be bound and changed, but
 only **by name** — the ids are redacted out of every read, and there is still no
 way to upload, reveal or rotate a credential from here. Catalog deletion,
-entitlement detach, key rotation, and webhook secret management are intentionally
-unavailable to AI clients and stay in the dashboard.
+entitlement detach, and key rotation are intentionally unavailable to AI clients
+and stay in the dashboard.
 
 ## Repository layout
 

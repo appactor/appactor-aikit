@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { SignJWT, generateKeyPair, jwtVerify } from 'jose'
+import pkg from '../package.json' with { type: 'json' }
 import {
 	createApp,
 	leaveRotation,
@@ -411,6 +412,8 @@ describe('MCP HTTP app', () => {
 		const initializeBody = await readJsonRpcBody(initialize)
 		expect(initializeBody.result?.protocolVersion).toBe('2025-06-18')
 		expect(initializeBody.result?.serverInfo?.name).toBe('appactor-mcp')
+		expect(initializeBody.result?.serverInfo?.version).toBe(pkg.version)
+		expect(pkg.version).toBe('0.8.0')
 
 		const list = await legacyRpc(2, 'tools/list', {})
 		expect(list.status).toBe(200)
@@ -622,7 +625,7 @@ describe('MCP HTTP app', () => {
 async function readJsonRpcBody(response: Response): Promise<{
 	result?: Record<string, unknown> & {
 		protocolVersion?: string
-		serverInfo?: { name?: string }
+		serverInfo?: { name?: string; version?: string }
 		tools?: unknown
 	}
 }> {
