@@ -1,6 +1,6 @@
 ---
 name: remote-config-and-experiments
-description: Use AppActor remote config and A/B experiments — config keys and value types, targeting rules, platform overrides, experiment variants and traffic weights, goals and the whale cap, what locks once users are assigned, reading an experiment's verdict, rolling a winning variant out to everyone, and how to read an assignment from the SDK. Use when adding a remote-controlled value, running a paywall or pricing test, deciding whether an experiment has a winner or shipping one, or debugging why a config value or variant assignment is not what was expected.
+description: Use AppActor remote config and A/B experiments — config keys and value types, targeting rules, platform overrides, experiment variants and traffic weights, goals and the whale cap, what locks when an experiment starts, reading an experiment's verdict, rolling a winning variant out to everyone, and how to read an assignment from the SDK. Use when adding a remote-controlled value, running a paywall or pricing test, deciding whether an experiment has a winner or shipping one, or debugging why a config value or variant assignment is not what was expected.
 ---
 
 # AppActor — remote config and experiments
@@ -88,15 +88,14 @@ Use `isHoldout` to mark a holdout. A variant's `targetType` can be `custom_json`
 Variant weights must sum to **10000**. The API rejects any other total, so
 adding a variant before launch means redistributing, not appending.
 
-### The plan locks at the first assignment
+### The analysis plan locks when the experiment starts
 
-Once any user is assigned, the variants, their weights, the goals and the whale
-cap are frozen, and a variant keeps only its `name` editable. On an older
-experiment with `bucketingVersion: 1` the traffic allocation is frozen too. A
-change is refused with 409 `EXPERIMENT_ANALYSIS_PLAN_LOCKED`, whose
-`details.fields` names what was refused; resending the stored value is
-accepted. `get_config` shows the state as `lifecycle.analysisPlanLocked` — read
-it rather than guessing from the status.
+Leaving `draft` freezes the variants, their weights, the goals and the whale cap.
+Only a variant's `name` remains editable. On `bucketingVersion: 1` the traffic
+allocation freezes too. Even when paused with zero assignments, changing a
+locked field returns 409 `EXPERIMENT_ANALYSIS_PLAN_LOCKED`. Check `details.fields`
+for the refused changes. Resending the stored value is accepted. Read
+`lifecycle.analysisPlanLocked` in `get_config` to check the lock.
 
 What stays editable (while the experiment is paused): name, description,
 targeting, `newUsersOnly`, and on bucketing v2 the traffic allocation.
@@ -140,11 +139,13 @@ experiment**:
 | `not_started` | `no_assignments` | nobody assigned yet |
 | `collecting` | `no_matured_users`, `insufficient_cohort_span`, `insufficient_payers`, `untestable_counts`, `recomputing` | not enough data yet — wait |
 | `locked` | `srm_mismatch` | users did not split as the weights say: **the results cannot be trusted** |
-| `inconclusive` | `not_significant`, `rolled_out_before_result`, `finalized_before_result` | nothing proven; the last two mean it never will be |
+| `inconclusive` | `not_significant`, `contradictory_evidence`, `rolled_out_before_result`, `finalized_before_result` | nothing proven, permanently so for the last two reasons |
 | `winner` | `null` or `guardrail_regression` | `winnerVariantKey` won the primary goal |
 | `control_wins` | `null` | every challenger is proven worse |
 
-- `contradictory_evidence` blocks winner publication.
+- If later data shows strong evidence in the opposite direction, a live
+  primary verdict of `better` or `worse` can change to `inconclusive` with
+  reason `contradictory_evidence`. This blocks winner publication.
 - Report `isReady` and `guardrailStatus` together. With `maturing`, at least
   one guardrail remains untested. Do not treat the winner as confirmed even
   if `isReady` is true.
@@ -153,9 +154,11 @@ experiment**:
   winner performed worse on a guardrail. `none` means there are no guardrails.
 - `earliestVerdictAt` is set while only time holds the verdict back: roughly
   day 14 after the first assignment for a 7-day primary, roughly day 37 for a
-  30-day one. The sample threshold counts trial starters per arm for
-  `userToTrialConversionRate` and `newTrials`, and paying users per arm for
-  other primary goals. A winner also needs a significant difference.
+  30-day one. A winner also needs a significant difference.
+- The sample threshold depends on the goal. `userToTrialConversionRate`,
+  `newTrials`, `trialsCancellationRate` and `trialToPaidConversionRate` count
+  trial starters per arm. `subscriptionsCancellationRate` counts subscribers
+  per arm. Paying-user and revenue goals count paying users per arm.
 - `primary.best` is the winner, or else the challenger with the best point
   estimate, with its own `verdict` (`better`, `worse`, `inconclusive`,
   `not_tested`). A best that is not the winner is a lead, not a result.
@@ -167,9 +170,8 @@ experiment**:
   moving that day. `lifecycle.resultsFrozenAt` says the same sooner.
 
 The tests are sequential (always-valid), so looking often does not manufacture
-a winner, and a `better` or `worse` verdict is sticky. Per-variant tables, the
-D7–D400 horizons and per-guardrail detail are on the dashboard's experiment
-page, not in the summary.
+a winner. The dashboard's experiment page has per-variant tables, D7–D400
+horizons and per-guardrail detail.
 
 `resultMode` (`lifetime_cohort` default, `d30_after_assignment`,
 `during_experiment`) changes only the descriptive totals, never the verdict.
@@ -212,13 +214,16 @@ data (copy, price ordering, feature flags) rather than a single flag.
 ### Lifecycle
 
 `draft` → `start` → `running`, then `pause`/`resume`, and `stop` when it is
-done. `to_draft` returns a paused or stopped experiment to editing, and only if
-it never assigned anyone.
+done. The API refuses `to_draft` once the experiment has started or assigned
+anyone, even if it was paused immediately after starting.
 
 **Ship a confirmed winner with `rollout_variant` and `requireWinner: true`.**
-The server verifies the winner, SRM and guardrails. Omit `requireWinner` only
-when the user explicitly requests a manual override. Never retry a failed
-winner check by silently dropping the flag.
+The server verifies the winner, SRM and guardrails. Check `lifecycle.rollout`
+across runs of the key first. If the operation would replace a live rollout
+on the same run or another run of the same key, `requireWinner: true` returns
+`409 Conflict` (`An existing rollout would be replaced`). Replacement requires
+an explicit manual override. Explain what would change and confirm with the
+user before passing `requireWinner: false`. Never silently drop the flag.
 
 A rollout ends the experiment
 (`stopped`) and serves that variant to the experiment's whole audience:
@@ -230,21 +235,16 @@ and the rollout time as `assignedAt`.
 - The verdict freezes on the rollout day. Rolling out before there is one
   leaves the experiment `inconclusive` / `rolled_out_before_result` for good,
   so say that before doing it.
-- Only a started experiment can roll out: running, paused or stopped, finalized
-  included. Rolling out the same variant again changes nothing; another variant
-  moves the rollout.
-- One rollout per key: rolling out another run of the same key replaces that
-  run's rollout, and the result names it in `supersededExperimentId`.
+- Only a started experiment can roll out, including paused, stopped and
+  finalized runs. Repeating the same variant on the same run changes nothing.
+  There is one rollout per key. When an override replaces another run's
+  rollout, `supersededExperimentId` identifies that run.
 - `clear_rollout` takes the variant away from the whole audience within about
   five minutes: users go back to what they would get without it — the app's
   default, or a running run of the same key if that run enrols them. The
   experiment stays stopped and its results stay frozen — it is not a resume.
-- While rolled out (`lifecycle.rollout` names the variant), `to_draft` is
-  refused — and clearing the rollout does not unlock it. `to_draft` also needs
-  an experiment that never assigned anyone, which a rolled-out experiment
-  almost never is, so it would still fail after the audience lost the variant.
-  Never clear a rollout to get back to draft; to change the variants, create a
-  new run.
+- Clearing a rollout cannot unlock `to_draft`. Create a new run to change the
+  variants.
 
 A stopped experiment's result becomes final about 400 days after its last
 assignment (`lifecycle.finalizesAt`, then `lifecycle.isFinalized`). A finalized
