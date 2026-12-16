@@ -22,17 +22,20 @@ function writeSummary(domain: string, result: ConfigWriteResponse) {
 	return `${domain} ${result.action} succeeded${result.replayed ? ' (replayed)' : ''}.`
 }
 
-/**
- * The API freezes an experiment's analysis plan at its first assignment
- * (ExperimentAnalysisPlanLockedError). Variant batch creation is not on the
- * list on purpose: it only runs on an experiment with no variants, so it is
- * refused earlier and never reaches the 409.
- */
-const EXPERIMENT_PLAN_LOCK_RULE =
-	'Once any user is assigned, the analysis plan is locked: variants, weights, goals and the whale cap can no longer change (nor the traffic allocation on an experiment with bucketingVersion 1), and a variant keeps only its name editable. A change is refused with 409 EXPERIMENT_ANALYSIS_PLAN_LOCKED, whose details.fields name what was refused; resending the stored value is accepted. get_config shows the lock as lifecycle.analysisPlanLocked.'
+// Batch creation on a nonempty variant list fails before the plan lock check.
+const EXPERIMENT_PLAN_LOCK_RULE = [
+	'The analysis plan locks when the experiment starts (leaves draft), even if paused with zero assignments. The API refuses to_draft once the experiment has started or assigned anyone.',
+	'Variants, weights, goals and the whale cap are frozen, as is traffic allocation on bucketingVersion 1. You can still rename a variant.',
+	'Changing a locked field returns 409 EXPERIMENT_ANALYSIS_PLAN_LOCKED. details.fields lists the refused changes. Resending the stored value is accepted. Check lifecycle.analysisPlanLocked in get_config.',
+].join(' ')
 
-const EXPERIMENT_ROLLOUT_RULE =
-	"To give one variant to everyone, use rollout_variant, never new weights. It ends the experiment (status stopped) and serves that variant to the experiment's whole audience: everyone matching its targeting plus every user it already assigned, whatever the traffic allocation or newUsersOnly. Apps pick it up within about five minutes. The verdict freezes on the rollout day, so rolling out before there is one means the experiment never gets one. Only a started experiment can roll out, and rolling out another run of the same key replaces that run's rollout (supersededExperimentId). clear_rollout stops serving the variant to that whole audience within about five minutes; the experiment stays stopped and its results stay frozen. Never clear a rollout to return the experiment to draft: to_draft also needs an experiment that never assigned anyone, which a rolled-out experiment almost never is, so it would still fail and the audience would have lost the variant for nothing. get_config shows the active rollout as lifecycle.rollout."
+const EXPERIMENT_ROLLOUT_RULE = [
+	'To give one variant to everyone, use rollout_variant, never new weights. Only a started experiment can roll out. It stops the experiment and serves the variant to everyone matching its targeting plus every user it already assigned, whatever the traffic allocation or newUsersOnly. Apps pick it up within about five minutes.',
+	'The verdict freezes on the rollout day, so rolling out before there is one means the experiment never gets one.',
+	'For a confirmed winner, pass requireWinner: true so the server verifies the winner, SRM and guardrails. Check lifecycle.rollout in get_config across runs of the key.',
+	'If this would replace a live rollout on the same run or another run of the same key, requireWinner: true returns 409 Conflict ("An existing rollout would be replaced"). To replace it, pass requireWinner: false only for an explicit manual override confirmed by the user. supersededExperimentId identifies the other run if replaced.',
+	'clear_rollout stops serving the variant to that whole audience within about five minutes. The experiment stays stopped and its results stay frozen. Never clear a rollout to return the experiment to draft.',
+].join(' ')
 
 /** Every action that changes who is enrolled or what the audience is served. */
 const EXPERIMENT_LIVE_CHANGE_RULE =
@@ -43,7 +46,8 @@ const EXPERIMENT_RESULTS_RULE = [
 	'Read results.decision in get_config. Every resultMode shares the same verdict and changes only the descriptive totals.',
 	'Check status (winner or control_wins), isReady and guardrailStatus together. contradictory_evidence blocks winner publication. A guardrail_regression means the primary winner performed worse on a guardrail.',
 	"guardrailStatus: 'maturing' means at least one guardrail remains untested. Do not treat the winner as confirmed even if isReady is true. no_regression means no guardrail regression has been detected yet. It does not prove non-inferiority.",
-	'While collecting, decision.earliestVerdictAt gives the earliest possible verdict. A userToTrialConversionRate or newTrials primary goal needs enough trial starters per arm and can reach a verdict roughly day 14 after the first assignment. Other primary goals need enough paying users per arm and can reach a verdict roughly day 37. A winner also needs a significant difference.',
+	'While collecting, decision.earliestVerdictAt gives the earliest possible verdict, roughly day 14 after the first assignment for userToTrialConversionRate or newTrials and roughly day 37 for other primary goals.',
+	'Sample thresholds depend on the goal. userToTrialConversionRate, newTrials, trialsCancellationRate and trialToPaidConversionRate count trial starters per arm. subscriptionsCancellationRate counts subscribers per arm. Paying-user and revenue goals count paying users per arm. A winner also needs a significant difference.',
 	'An SRM mismatch (srm.status mismatch, decision status locked, reason srm_mismatch) means users did not split as the weights say, so the results cannot be trusted.',
 ].join(' ')
 
@@ -58,7 +62,6 @@ const MANAGE_EXPERIMENTS_DESCRIPTION = [
 	'For create, provide exactly one of projectId or appId.',
 	'Variant weights are basis points and must sum to 10000. update, update_variant and replace_variant_weights work only on a draft or paused experiment, and create_variants only while it has no variants.',
 	EXPERIMENT_PLAN_LOCK_RULE,
-	'For a confirmed winner, always pass requireWinner: true on rollout_variant so the server verifies the winner, SRM and guardrails. Omit requireWinner only for an explicit manual override requested by the user.',
 	EXPERIMENT_ROLLOUT_RULE,
 	EXPERIMENT_LIVE_CHANGE_RULE,
 	EXPERIMENT_RESULTS_RULE,

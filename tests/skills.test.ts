@@ -113,18 +113,85 @@ describe('shipped experiment guidance', () => {
 		},
 	)
 
-	test('Android uses Unit logout and parameterless offerings', () => {
-		const android = skillSources.get('android') as string
-		expect(android).toMatch(/^AppActor\.logOut\(\)\s*\/\/ Unit$/m)
-		expect(android).toContain('AppActor.offerings()')
-		expect(android).not.toContain('offerings(fetchPolicy)')
+	const guidance = (skillSources.get('remote-config-and-experiments') as string)
+		.replaceAll('`', '')
+		.replace(/\s+/g, ' ')
+
+	test('starting locks the plan even before any assignment', () => {
+		expect(guidance).toContain('analysis plan locks when the experiment starts')
+		expect(guidance).toContain(
+			'paused with zero assignments, changing a locked field returns 409 EXPERIMENT_ANALYSIS_PLAN_LOCKED',
+		)
+		expect(guidance).toContain(
+			'refuses to_draft once the experiment has started or assigned anyone',
+		)
+		expect(guidance).not.toContain('locks at the first assignment')
 	})
 
-	test('winner rollouts require verification unless explicitly overridden', () => {
-		const source = skillSources.get('remote-config-and-experiments') as string
-		expect(source).toContain('requireWinner: true')
-		expect(source).toContain('manual override')
-		expect(source).toContain('contradictory_evidence')
+	test('replacing a rollout requires a confirmed manual override', () => {
+		expect(guidance).toContain(
+			'same run or another run of the same key, requireWinner: true returns 409 Conflict (An existing rollout would be replaced)',
+		)
+		expect(guidance).toContain(
+			'Replacement requires an explicit manual override',
+		)
+		expect(guidance).toContain(
+			'confirm with the user before passing requireWinner: false',
+		)
+		expect(guidance).not.toContain('Omit requireWinner')
+	})
+
+	test('sample thresholds count the population for each goal', () => {
+		expect(guidance).toContain(
+			'userToTrialConversionRate, newTrials, trialsCancellationRate and trialToPaidConversionRate count trial starters per arm',
+		)
+		expect(guidance).toContain(
+			'subscriptionsCancellationRate counts subscribers per arm',
+		)
+		expect(guidance).toContain(
+			'Paying-user and revenue goals count paying users per arm',
+		)
+	})
+
+	test('strong opposite evidence can reverse a live verdict', () => {
+		expect(guidance).toContain('strong evidence in the opposite direction')
+		expect(guidance).toContain(
+			'live primary verdict of better or worse can change to inconclusive with reason contradictory_evidence. This blocks winner publication',
+		)
+		expect(guidance).not.toContain('verdict is sticky')
+	})
+})
+
+describe('shipped Android guidance', () => {
+	const android = skillSources.get('android') as string
+
+	test('configuration starts sync in the background on API 26 and up', () => {
+		expect(android).toContain('compileSdk 36')
+		expect(android).toContain('minSdk 26')
+		expect(android).not.toContain('minSdk 24')
+		expect(android).toContain('AppActor.configure(')
+		expect(android.replace(/\s+/g, ' ')).toContain(
+			'without waiting for startup sync to finish',
+		)
+		expect(android).not.toContain('returns after startup completes')
+	})
+
+	test('uses Unit logout and nullable offering lookups', () => {
+		expect(android).toMatch(/^\s*AppActor\.logOut\(\)\s*\/\/ Unit$/m)
+		expect(android).toContain('AppActor.offerings()')
+		expect(android).toContain('AppActor.offering("onboarding")')
+		expect(android).toContain('offerings.offering("onboarding")')
+		expect(android).toContain('offerings["onboarding"]')
+		expect(android).not.toContain('offerings(fetchPolicy)')
+		expect(android).not.toContain('getOffering(')
+	})
+
+	test('uses real JVM accessors and the package purchase API', () => {
+		expect(android).toContain('AppActor.INSTANCE.getCachedOfferings()')
+		expect(android).toContain('Continuation')
+		expect(android).toContain('appActorPackage = selected')
+		expect(android).not.toMatch(/AppActorJava|AppActorBridge|\w+Async\b/)
+		expect(android).not.toMatch(/AppActorPurchaseParams|NotImplementedYet/)
 	})
 })
 
