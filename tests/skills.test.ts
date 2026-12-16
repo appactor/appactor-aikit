@@ -101,6 +101,33 @@ describe('AppActor plugin', () => {
 	})
 })
 
+describe('shipped experiment guidance', () => {
+	test.each(['android', 'remote-config-and-experiments'])(
+		'%s reads nullable Android assignments by key',
+		(name) => {
+			const source = skillSources.get(name) as string
+			expect(source).toContain('AppActor.getExperimentAssignment("')
+			expect(source).toContain('assignment?.variantKey')
+			expect(source).not.toContain('AppActor.getExperiment(')
+			expect(source).not.toContain('getExperimentAsync')
+		},
+	)
+
+	test('Android uses Unit logout and parameterless offerings', () => {
+		const android = skillSources.get('android') as string
+		expect(android).toMatch(/^AppActor\.logOut\(\)\s*\/\/ Unit$/m)
+		expect(android).toContain('AppActor.offerings()')
+		expect(android).not.toContain('offerings(fetchPolicy)')
+	})
+
+	test('winner rollouts require verification unless explicitly overridden', () => {
+		const source = skillSources.get('remote-config-and-experiments') as string
+		expect(source).toContain('requireWinner: true')
+		expect(source).toContain('manual override')
+		expect(source).toContain('contradictory_evidence')
+	})
+})
+
 describe.each(skillNames)('skill %s', (skillName) => {
 	const source = skillSources.get(skillName) as string
 	const frontmatter = parseFrontmatter(source)

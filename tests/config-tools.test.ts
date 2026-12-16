@@ -427,6 +427,40 @@ describe('manage_experiments rollout and analysis plan', () => {
 		)
 	})
 
+	test.each([
+		{ action: 'create', projectId: ids.project, key: 'paywall_test' },
+		{ action: 'update', experimentId, expectedUpdatedAt: timestamp },
+	])(
+		'forwards layer, exposure and audience settings on $action',
+		async (base) => {
+			const capture: { body?: string } = {}
+			const args = {
+				...base,
+				organizationId,
+				idempotencyKey,
+				layerId: 'ABCDEF00-0000-4000-8000-000000000001',
+				layerStartBp: 0,
+				layerEndBp: 10000,
+				exposureMode: 'explicit',
+				targetAppIds: [configId],
+				targetPlatforms: ['android', 'ios'],
+				goals: [{ key: 'revenue', type: 'sales', isPrimary: true }],
+				whaleCapCents: 25000,
+			}
+			await callTool(
+				'manage_experiments',
+				'config:write',
+				experimentWrite(base.action, { experiment }),
+				args,
+				capture,
+			)
+			expect(JSON.parse(capture.body ?? '{}')).toMatchObject({
+				...args,
+				layerId: args.layerId.toLowerCase(),
+			})
+		},
+	)
+
 	test('passes newUsersOnly and the whale cap through create', async () => {
 		const capture: { request?: Request; body?: string } = {}
 		await callTool(
@@ -446,6 +480,7 @@ describe('manage_experiments rollout and analysis plan', () => {
 		)
 		expect(JSON.parse(capture.body ?? '{}')).toMatchObject({
 			action: 'create',
+			appId: configId,
 			newUsersOnly: true,
 			whaleCapCents: 25000,
 		})
@@ -492,14 +527,30 @@ describe('manage_experiments rollout and analysis plan', () => {
 		expect(JSON.parse(capture.body ?? '{}')).toEqual(args)
 	})
 
-	test('refuses a rollout the API would reject without calling it', async () => {
+	test('rejects invalid scopes and rollouts without calling the API', async () => {
 		let upstreamCalls = 0
 		const fixture = await createMcpAppFixture(async () => {
 			upstreamCalls += 1
 			throw new Error('manage_experiments must not reach the API.')
 		})
 		const token = await accessToken(fixture, 'config:write')
+		const create = {
+			action: 'create',
+			organizationId,
+			idempotencyKey,
+			key: 'k',
+		}
 		for (const args of [
+			create,
+			{ ...create, projectId: ids.project, appId: configId },
+			{
+				action: 'rollout_variant',
+				organizationId,
+				idempotencyKey,
+				experimentId,
+				variantId,
+				requireWinner: 'true',
+			},
 			// Weights are not how a winner ships.
 			{
 				action: 'rollout_variant',
@@ -553,6 +604,9 @@ describe('manage_experiments rollout and analysis plan', () => {
 		for (const phrase of [
 			'409 EXPERIMENT_ANALYSIS_PLAN_LOCKED',
 			'use rollout_variant, never new weights',
+			'requireWinner: true',
+			'server verifies the winner, SRM and guardrails',
+			'only for an explicit manual override',
 			'every user it already assigned',
 			'clear_rollout stops serving the variant',
 			'Starting, pausing, resuming or stopping an experiment, rolling a variant out and clearing a rollout all change what live customers see, so confirm with the user first.',
@@ -567,9 +621,18 @@ describe('manage_experiments rollout and analysis plan', () => {
 			expect(manage?.description).toContain(phrase)
 		}
 		// Results are read through get_config, so it carries the same reading rule.
-		expect(
-			tools.find((tool) => tool.name === 'get_config')?.description,
-		).toContain('earliestVerdictAt')
+		const read = tools.find((tool) => tool.name === 'get_config')
+		for (const phrase of [
+			'earliestVerdictAt',
+			'contradictory_evidence blocks winner publication',
+			"'maturing' means at least one guardrail remains untested",
+			'Do not treat the winner as confirmed',
+			'no_regression means no guardrail regression has been detected yet',
+			'does not prove non-inferiority',
+		]) {
+			expect(read?.description).toContain(phrase)
+			expect(manage?.description).toContain(phrase)
+		}
 		expect(JSON.stringify(manage?.inputSchema)).toContain(
 			'Editable only before the first assignment',
 		)
@@ -705,6 +768,84 @@ describe('config contracts', () => {
 				key: 'paywall_test',
 				trafficAllocationBp: 10001,
 			}),
+		).toThrow()
+	})
+
+	test('bounds targeting and goals on both experiment writes', () => {
+		const goals = Array.from({ length: 10 }, (_, i) => ({
+			key: `goal_${i}`,
+			type: 'sales',
+		}))
+		for (const scope of [
+			{ action: 'create', appId: configId, key: 'paywall_test' },
+			{ action: 'update', experimentId },
+		]) {
+			const base = { ...scope, organizationId, idempotencyKey }
+			const valid = {
+				...base,
+				goals,
+				layerId: null,
+				layerStartBp: null,
+				layerEndBp: null,
+				exposureMode: 'assignment',
+				targetAppIds: Array(100).fill(configId),
+			}
+			expect(ManageExperimentsRequestSchema.parse(valid)).toMatchObject(valid)
+			for (const invalid of [
+				{ goals: [...goals, { key: 'extra', type: 'sales' }] },
+				{ layerId: 'invalid' },
+				{ layerStartBp: -1 },
+				{ layerStartBp: 10000 },
+				{ layerEndBp: 0 },
+				{ layerEndBp: 10001 },
+				{ layerEndBp: 1.5 },
+				{ exposureMode: 'automatic' },
+				{ targetAppIds: Array(101).fill(configId) },
+				{ targetAppIds: ['invalid'] },
+				{ targetPlatforms: ['ios', 'android', 'ios'] },
+				{ targetPlatforms: ['web'] },
+			]) {
+				expect(() =>
+					ManageExperimentsRequestSchema.parse({ ...base, ...invalid }),
+				).toThrow()
+			}
+		}
+	})
+
+	test.each([
+		['offering', 'offeringId'],
+		['screen', 'screenRevisionId'],
+		['remote_config', 'remoteConfigValueId'],
+	])('normalizes and clears %s variant targets', (targetType, field) => {
+		const base = { organizationId, idempotencyKey, experimentId }
+		const id = 'ABCDEF00-0000-4000-8000-000000000001'
+		const target = { targetType, [field]: id, isHoldout: false }
+		const normalized = { ...target, [field]: id.toLowerCase() }
+		const create = {
+			...base,
+			action: 'create_variants',
+			variants: [{ key: 'a', weightBp: 10000, ...target }],
+		}
+		expect(ManageExperimentsRequestSchema.parse(create)).toMatchObject({
+			variants: [normalized],
+		})
+		const update = {
+			...base,
+			action: 'update_variant',
+			variantId: configId,
+		} as const
+		expect(
+			ManageExperimentsRequestSchema.parse({ ...update, ...target }),
+		).toMatchObject(normalized)
+		const clear = {
+			...update,
+			targetType: 'custom_json',
+			[field]: null,
+			isHoldout: true,
+		} as const
+		expect(ManageExperimentsRequestSchema.parse(clear)).toEqual(clear)
+		expect(() =>
+			ManageExperimentsRequestSchema.parse({ ...update, [field]: 'invalid' }),
 		).toThrow()
 	})
 

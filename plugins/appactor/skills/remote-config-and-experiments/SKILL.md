@@ -63,7 +63,7 @@ call — the right choice on a launch path where you cannot wait.
 
 ## Experiments
 
-An experiment lives on one **app** and has:
+Create an experiment with exactly one of `projectId` or `appId`. Its settings include
 
 - a `key` (letters, digits, hyphens, underscores — your code matches on it),
 - `trafficAllocationBp`, in basis points out of 10000: `10000` is everyone,
@@ -71,12 +71,19 @@ An experiment lives on one **app** and has:
 - `newUsersOnly` — when `true`, only users first seen after the start are
   assigned,
 - `targetingConditions`, using the same condition grammar as remote config,
+- `targetAppIds` and `targetPlatforms` (`ios`, `android`) to narrow the audience,
+- `layerId`, `layerStartBp` and `layerEndBp` for a range within a layer,
+- `exposureMode` (`assignment` or `explicit`),
 - `goals`, one of which is primary,
 - `whaleCapCents` — when a money goal is tested, each user counts for at most
   this much revenue, so one big spender cannot decide the result (`null` is the
   default, 50000 cents = $500),
 - `variants`, each with a `key`, a `weightBp`, an optional `payload`, and
   exactly one marked `isControl`.
+
+Use `isHoldout` to mark a holdout. A variant's `targetType` can be `custom_json`,
+`offering` (with `offeringId`), `screen` (with `screenRevisionId`), or
+`remote_config` (with `remoteConfigValueId`).
 
 Variant weights must sum to **10000**. The API rejects any other total, so
 adding a variant before launch means redistributing, not appending.
@@ -137,13 +144,13 @@ experiment**:
 | `winner` | `null` or `guardrail_regression` | `winnerVariantKey` won the primary goal |
 | `control_wins` | `null` | every challenger is proven worse |
 
-- `isReady` is `true` for a `winner` or `control_wins` with no reason. It can be
-  `true` while `guardrailStatus` is still `maturing`, so report the two together.
-- `guardrailStatus` speaks only about a winner: `none` (no guardrails),
-  `maturing` (some guardrail is not tested for the winner yet — this can last
-  indefinitely, e.g. a refunds guardrail before any refund), `no_regression`,
-  or `guardrail_regression` (the winner is proven worse on a guardrail; do not
-  roll it out without saying so). Every other status reads `not_applicable`.
+- `contradictory_evidence` blocks winner publication.
+- Report `isReady` and `guardrailStatus` together. With `maturing`, at least
+  one guardrail remains untested. Do not treat the winner as confirmed even
+  if `isReady` is true.
+- `no_regression` means no guardrail regression has been detected yet. It
+  does not prove non-inferiority. A `guardrail_regression` means the primary
+  winner performed worse on a guardrail. `none` means there are no guardrails.
 - `earliestVerdictAt` is set while only time holds the verdict back: roughly
   day 14 after the first assignment for a 7-day primary, roughly day 37 for a
   30-day one. The sample threshold counts trial starters per arm for
@@ -176,8 +183,15 @@ if test.isVariant("short_copy") { /* … */ }
 let headline = test.stringValue(default: "Go premium")
 ```
 
-Wrappers: `getExperiment("paywall_headline_test")` on Android, Flutter, and
-React Native — same shape. The result is never null: `experimentKey`,
+On Android, read the nullable assignment directly from a coroutine.
+
+```kotlin
+val assignment = AppActor.getExperimentAssignment("paywall_headline_test")
+val headline = if (assignment?.variantKey == "short_copy") "Upgrade" else "Go premium"
+```
+
+Flutter and React Native expose `getExperiment("paywall_headline_test")`.
+Like the Swift example, the result is non-null and includes `experimentKey`,
 `isEnrolled`, `variantKey`, `isVariant(key)`, typed
 `boolValue / stringValue / intValue / doubleValue` with a default, and `["key"]`
 (`get(key)` on React Native) for JSON payloads. The raw `assignment` underneath
@@ -185,13 +199,11 @@ React Native — same shape. The result is never null: `experimentKey`,
 `experimentKey`, `variantId`, `variantKey`, `payload`, `valueType`, and
 `assignedAt`.
 
-**Not being enrolled is normal**, not an error. `isEnrolled` is `false`
-(the raw assignment is null) when the customer is outside the traffic
+**No assignment is normal.** The raw assignment is null when the customer is outside the traffic
 allocation, was seen before the start of a `newUsersOnly` experiment, fails
 targeting, or the experiment is not enrolling them: a paused experiment keeps
 serving customers their stored assignment but enrols no one new, and a stopped
-one serves no one unless it was rolled out. The typed getters return your
-default, so control renders with no extra branch — do not retry.
+one serves no one unless it was rolled out. Render control without retrying.
 
 Assignment is sticky per customer, so a customer sees one variant consistently.
 Branch on `variantKey`, or read the variant's `payload` when the variant carries
@@ -203,14 +215,17 @@ data (copy, price ordering, feature flags) rather than a single flag.
 done. `to_draft` returns a paused or stopped experiment to editing, and only if
 it never assigned anyone.
 
-**Ship a winner with `rollout_variant`** — not by changing weights, and not by
-copying the variant's values into the defaults by hand. It ends the experiment
+**Ship a confirmed winner with `rollout_variant` and `requireWinner: true`.**
+The server verifies the winner, SRM and guardrails. Omit `requireWinner` only
+when the user explicitly requests a manual override. Never retry a failed
+winner check by silently dropping the flag.
+
+A rollout ends the experiment
 (`stopped`) and serves that variant to the experiment's whole audience:
 everyone matching its targeting plus every user it already assigned, whatever
 the traffic allocation or `newUsersOnly`. Apps pick it up within about five
-minutes and need no release: the SDK answers a rolled-out user exactly like an
-assigned one (`isEnrolled` true, the rolled-out `variantKey`, `assignedAt` = the
-rollout time).
+minutes without a release. The assignment carries the rolled-out `variantKey`
+and the rollout time as `assignedAt`.
 
 - The verdict freezes on the rollout day. Rolling out before there is one
   leaves the experiment `inconclusive` / `rolled_out_before_result` for good,
