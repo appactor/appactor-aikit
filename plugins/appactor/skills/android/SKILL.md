@@ -5,210 +5,228 @@ description: Integrate the AppActor Android SDK (com.appactor:appactor-android) 
 
 # AppActor — Android (Kotlin)
 
-`com.appactor:appactor-android` wraps Google Play Billing and the AppActor
-backend. The API is a Kotlin `object` — `AppActor` — with `suspend` functions.
-`AppActor.shared` exists as an alias for wrapper code; in Kotlin just use
-`AppActor` directly.
+`com.appactor:appactor-android` wraps Google Play Billing. The library builds
+with `compileSdk 36`, `minSdk 26` and Java/Kotlin JVM target 11. Add
+`implementation("com.appactor:appactor-android:<version>")` to the app's
+Gradle dependencies, replacing `<version>` with the SDK version you use.
 
-`compileSdk 36`, `minSdk 24`.
+`AppActor` is a Kotlin object. `AppActor.shared` returns the same object.
+The Kotlin examples below share these imports and use top-level functions.
+Call suspending functions from a coroutine.
 
 ```kotlin
-dependencies {
-    implementation("com.appactor:appactor-android:<version>")
-}
+import android.app.Activity
+import android.content.Context
+import com.appactor.android.api.AppActor
+import com.appactor.android.models.*
 ```
 
 ## The one rule
 
-**AppActor's server decides what a customer owns.** Never gate a feature on a
-`Purchase` you read from Play Billing or on a purchase return value alone. Gate
-on entitlements:
+**Gate access on active entitlements.** A Play purchase or a successful
+checkout alone cannot tell you whether the customer has premium access.
 
 ```kotlin
-if (AppActor.customerInfo.entitlements["premium"]?.isActive == true) {
-    // unlock
-}
+fun hasPremium(): Boolean =
+    AppActor.customerInfo.entitlements["premium"]?.isActive == true
 ```
 
-`AppActor.customerInfoFlow` is a `StateFlow<AppActorCustomerInfo>` — collect it
-and your UI reacts to renewals, restores, and background syncs without polling.
-`AppActor.onCustomerInfoChanged` is the callback equivalent.
+`AppActor.customerInfo` is a snapshot. Collect `AppActor.customerInfoFlow`
+(a `StateFlow<AppActorCustomerInfo>`) for updates, or register
+`AppActor.onCustomerInfoChanged`.
 
 ## Configure
 
 ```kotlin
-AppActor.configure(
-    context = applicationContext,
-    apiKey = "pk_android_...",
-    appUserId = yourUserId,                 // omit to start anonymous
-    options = AppActorOptions(logLevel = AppActorLogLevel.Warn),
-)
+suspend fun startBilling(context: Context, apiKey: String, userId: String? = null) {
+    AppActor.configure(
+        context = context.applicationContext,
+        apiKey = apiKey,
+        appUserId = userId,
+        options = AppActorOptions(logLevel = AppActorLogLevel.Warn),
+    )
+}
 ```
 
-`configure` is `suspend` and returns after startup completes. It is a no-op if
-the SDK is already configured or a reset is in flight, so it is safe to call
-from `Application.onCreate` inside a scope.
+Call `configure` once from an application coroutine with the Android API key.
+It is a `suspend` function returning `Unit`. It installs the runtime and starts
+background work without waiting for startup sync to finish. Purchase sync,
+customer refresh and offerings prefetch may still be running when it returns.
+Await configuration before calling other operations. Observe `customerInfoFlow`
+for changes or call `AppActor.getCustomerInfo()` to request customer info.
 
-Response-signature verification is on by default and is not configurable from
-`AppActorOptions` — the SDK always requires signed responses.
+Configuration is a no-op when already configured or while reset is wiping
+state. Omitting `appUserId` reuses the stored identity or creates an anonymous
+one. `AppActorOptions` enables and requires response signatures internally.
 
 ## Identity
 
 ```kotlin
-val info = AppActor.logIn("user-123")     // AppActorCustomerInfo
-AppActor.logOut()                          // Unit
-val id = AppActor.appUserId                // String?
-val anon = AppActor.isAnonymous            // Boolean
-AppActor.reset()
-```
+suspend fun signIn(userId: String): AppActorCustomerInfo = AppActor.logIn(userId)
 
-## Offerings and paywalls
-
-```kotlin
-val offerings = AppActor.offerings()
-val offering = offerings.current
-val annual = offering?.packageFor(AppActorPackageType.Annual)
-val onboarding = offerings["onboarding"]           // by offeringKey (the dashboard lookup key)
-```
-
-Bundle a fallback for a first launch with no network. `setFallbackOfferings` may
-be called **before or after** `configure`, and the fallback is used only when
-both network and disk cache fail:
-
-```kotlin
-AppActor.setFallbackOfferings(assets.open("offerings.json").readBytes())
-```
-
-`AppActor.cachedOfferings` and `AppActor.cachedRemoteConfigs` read the last
-synced values with no suspension.
-
-`AppActorOfferings` also exposes `allOfferings` (current first),
-`getOffering(offeringKey)` / `offerings["key"]`, and `offering(id)` (server id).
-Every `AppActorOffering` has `offeringKey`. `AppActor.getOffering("onboarding")`
-fetches and looks up in one call (also on `AppActorBridge` and
-`AppActorJava.getOfferingAsync`).
-
-## Purchase
-
-A purchase needs the **Activity**, not the application context — Play Billing
-launches its sheet from it. `packageFor` returns null when the offering has no
-package of that type, and `purchase` takes a non-null one:
-
-```kotlin
-val annualPackage = annual ?: return   // nothing to sell on this paywall
-
-val result = AppActor.purchase(
-    activity = this,
-    appActorPackage = annualPackage,
-    placement = "onboarding_paywall",   // optional analytics label
-)
-```
-
-The package must carry a non-blank `productId` or the call throws
-`IllegalArgumentException`. The `AppActorPurchaseParams` overloads are
-deprecated — they exist only for explicit direct Play Store targets.
-
-Restore and sync:
-
-```kotlin
-AppActor.restorePurchases()
-AppActor.syncPurchases()
-AppActor.drainReceiptQueueAndRefreshCustomer()
-```
-
-Only `restorePurchases` belongs behind a user-facing "Restore" button.
-
-## Deferred and pending purchases
-
-Google Play purchases can land in a pending state (cash payment, family
-approval). Handle them through the callback, not by polling:
-
-```kotlin
-AppActor.onDeferredPurchaseResolved = { productId, customerInfo -> ... }
-AppActor.onReceiptPipelineEvent = { event -> ... }
-```
-
-## Remote config and experiments
-
-```kotlin
-val configs = AppActor.getRemoteConfigs()
-val showTrial = AppActor.getRemoteConfigBool("show_trial")     // Boolean?
-val headline = AppActor.getRemoteConfigString("paywall_headline")
-
-val assignment = AppActor.getExperimentAssignment("paywall_test")
-val annualFirst = assignment?.variantKey == "annual_first"
-```
-
-The remote-config typed getters (`getRemoteConfigBool/String/Number/Int`) are
-non-suspending reads over the synced snapshot and return `null` when the key is
-missing or the type does not match — always supply your own default.
-
-Call the suspend function `getExperimentAssignment` with the experiment key.
-It returns `null` when the customer has no assignment. Render control for a
-missing assignment or an unfamiliar variant key. No retry is needed.
-
-## Errors
-
-`AppActorError` is a sealed class extending `IllegalStateException`. Match on
-the subclass:
-
-```kotlin
-try {
-    AppActor.purchase(activity, annualPackage)
-} catch (error: AppActorError) {
-    when (error) {
-        is AppActorError.ReceiptQueuedForRetry -> showProcessing()
-        is AppActorError.PurchaseFailed -> showRetry()
-        is AppActorError.PurchaseIneligible -> hideOffer()
-        is AppActorError.ProductNotAvailable -> hidePackage()
-        is AppActorError.Network -> showOffline()
-        is AppActorError.Server -> { error.statusCode; error.retryAfterSeconds }
-        else -> showGeneric()
+suspend fun signOut() {
+    if (!AppActor.isAnonymous) {
+        AppActor.logOut() // Unit
     }
 }
 ```
 
-Full set: `NotConfigured`, `AlreadyConfigured`, `InvalidConfiguration`,
-`NotImplementedYet`, `Network`, `Server`, `PurchaseFailed`, `ReceiptPostFailed`,
-`Decoding`, `StoreProductsMissing`, `CustomerNotFound`, `ReceiptQueuedForRetry`,
-`PurchaseAlreadyInProgress`, `ProductNotAvailable`, `InvalidOffer`,
-`PurchaseIneligible`, `SignatureVerificationFailed`,
-`SignatureTimestampOutOfRange`, `SignatureMissing`, `NonceMismatch`,
-`IntermediateCertInvalid`, `IntermediateKeyExpired`, `Unknown`.
+`AppActor.appUserId` is nullable. Logging out creates a new anonymous identity.
+Calling `logOut()` for an anonymous user throws `AppActorError.InvalidConfiguration`.
+Use the suspending `AppActor.reset()` to tear down the SDK before reconfiguration.
 
-`ReceiptQueuedForRetry` is **not** a lost purchase — Play completed it and the
-receipt is queued for retry. Show a processing state and unlock from
-`customerInfoFlow`.
-
-`Server` carries `statusCode`, `scope` (which rate-limit layer fired), and
-`retryAfterSeconds` — respect that delay rather than retrying immediately.
-
-The signature errors (`SignatureVerificationFailed`,
-`SignatureTimestampOutOfRange`, `SignatureMissing`, `NonceMismatch`,
-`IntermediateCertInvalid`, `IntermediateKeyExpired`) mean the response could not
-be trusted. Do not unlock, and do not treat them as retryable.
-
-## Offline
+## Offerings and paywalls
 
 ```kotlin
-val keys = AppActor.activeEntitlementKeysOffline()
-val canBuy = AppActor.canMakePurchases()
-val capabilities = AppActor.getStoreCapabilities()
-val storefront = AppActor.getStorefront()
+suspend fun currentAnnual(): AppActorPackage? {
+    val offerings = AppActor.offerings()
+    return offerings.current?.packageFor(AppActorPackageType.Annual)
+}
+
+suspend fun onboardingOffering(): AppActorOffering? =
+    AppActor.offering("onboarding")
 ```
+
+On an existing `AppActorOfferings` snapshot, `offerings.offering("onboarding")`
+and `offerings["onboarding"]` perform the same nullable lookup by `offeringKey`
+or server ID. The offering's `offeringKey` is its `lookupKey` with `id` as the
+fallback. `allOfferings` lists current offerings first, then sorts by key.
+`AppActor.cachedOfferings` and `AppActor.cachedRemoteConfigs` are nullable,
+non-suspending snapshot reads.
+
+For first launch offline, bundle the offerings response or its `data` object
+as `assets/offerings.json`. Register it before or after configuration. The SDK
+uses it when both network and disk cache fail. The caller closes the stream.
+
+```kotlin
+fun registerFallback(context: Context) {
+    context.assets.open("offerings.json").use { AppActor.setFallbackOfferings(it) }
+}
+```
+
+## Purchase
+
+Pass the foreground `Activity` and the package the customer selected.
+`packageFor` returns null if that type is absent, so hide unavailable choices.
+A blank `productId` throws `IllegalArgumentException`.
+
+```kotlin
+suspend fun buy(activity: Activity, selected: AppActorPackage): AppActorPurchaseResult =
+    AppActor.purchase(
+        activity = activity,
+        appActorPackage = selected,
+        placement = "onboarding_paywall",
+    )
+```
+
+The optional arguments are `placement: String?`, `oldPurchaseToken: String?`
+and `replacementMode: AppActorSubscriptionReplacementMode?`, all defaulting
+to null. Handle all four `AppActorPurchaseResult` cases.
+
+- `Success` carries customer info. Recheck entitlements.
+- `Queued` means receipt processing is pending. Its customer info may be
+  offline or absent. Show processing and observe entitlement updates.
+- `Pending` means Play is awaiting completion, such as family approval.
+- `Cancelled` ends checkout without a new grant.
+
+Register callbacks for deferred purchases and receipt events.
+
+```kotlin
+fun observePurchases(
+    resolved: (String, AppActorCustomerInfo) -> Unit,
+    event: (AppActorReceiptPipelineEvent) -> Unit,
+) {
+    AppActor.onDeferredPurchaseResolved = resolved
+    AppActor.onReceiptPipelineEvent = event
+}
+```
+
+Use `AppActor.restorePurchases()` for a user-facing Restore button.
+`AppActor.syncPurchases()` syncs current purchases and refreshes customer info.
+`AppActor.drainReceiptQueueAndRefreshCustomer()` is a recovery hook for plugin
+bridges. All three suspend and return `AppActorCustomerInfo`.
+
+## Remote config and experiments
+
+```kotlin
+suspend fun showTrial(): Boolean {
+    AppActor.getRemoteConfigs()
+    return AppActor.getRemoteConfigBool("show_trial") ?: false
+}
+
+suspend fun annualFirst(): Boolean {
+    val assignment = AppActor.getExperimentAssignment("paywall_test")
+    return assignment?.variantKey == "annual_first"
+}
+```
+
+`getRemoteConfigBool`, `getRemoteConfigString`, `getRemoteConfigNumber` and
+`getRemoteConfigInt` read the cached snapshot synchronously. They return
+`Boolean?`, `String?`, `Double?` and `Int?` respectively. Supply a default for
+a missing key or a value the accessor cannot interpret.
+
+Pass a nonblank experiment key. `getExperimentAssignment` returns null when
+there is no assignment. Render control for a missing or unfamiliar variant.
+Alternatively, `AppActor.experiment("paywall_test")` suspends and returns an
+`AppActorExperiment` with `isEnrolled` and a nullable `variantKey`.
+
+## Errors
+
+`AppActorError` is a sealed subclass of `IllegalStateException`. Handle
+`ReceiptQueuedForRetry` as processing. For `Server`, inspect the nullable
+`statusCode`, `scope` and `retryAfterSeconds` and respect any retry delay.
+Hide unavailable products on `ProductNotAvailable` and ineligible offers on
+`PurchaseIneligible`.
+
+Never grant access based on a response that failed signature checks.
+`isTransient` is true for `Network`, `ReceiptQueuedForRetry`,
+`SignatureTimestampOutOfRange` and `Server` with status 429 or at least 500.
+For example, this helper extracts a suggested delay for a transient server error.
+
+```kotlin
+fun retryDelaySeconds(error: AppActorError): Double? =
+    if (error is AppActorError.Server && error.isTransient) error.retryAfterSeconds else null
+```
+
+## Offline and store information
+
+`AppActor.activeEntitlementKeysOffline()` suspends and returns a `Set<String>`.
+`AppActor.getStorefront()` suspends and returns a nullable `AppActorStorefront`.
+`AppActor.canMakePurchases()` and `AppActor.getStoreCapabilities()` are
+synchronous and return a `Boolean` and a `Set<AppActorStoreCapability>`.
 
 ## Attributes
 
-`setAttributes`, `setAttribute`, `unsetAttribute`, `setEmail`, `setDisplayName`,
-and `setPhoneNumber`.
+Use the suspending `setAttribute(key, value)` with an `AppActorAttributeValue`,
+`unsetAttribute(key)`, or `setAttributes` with a `Map<String, AppActorAttributeValue?>`
+where null removes a value. `setEmail`, `setDisplayName` and `setPhoneNumber`
+each accept a nullable string.
 
 ## Java callers
 
-`AppActorJava` mirrors the suspend API with `@JvmStatic` `...Async` methods that
-take callbacks: `configureAsync`, `logInAsync`, `logOutAsync`,
-`getOfferingsAsync`, `getOfferingAsync`, `getCustomerInfoAsync`,
-`getRemoteConfigsAsync`, `getExperimentAssignmentAsync`, `getStorefrontAsync`,
-`getStoreCapabilitiesAsync`, `purchaseAsync`.
+Use `AppActor.INSTANCE` for synchronous calls from Java. Kotlin properties
+expose JVM accessors. This example reads the cache without fetching anything.
+
+```java
+import com.appactor.android.api.AppActor;
+import com.appactor.android.models.AppActorOffering;
+import com.appactor.android.models.AppActorOfferings;
+
+final class PaywallCache {
+    static AppActorOffering onboarding() {
+        AppActorOfferings offerings = AppActor.INSTANCE.getCachedOfferings();
+        return offerings == null ? null : offerings.offering("onboarding");
+    }
+
+    static boolean hasPremium() {
+        return AppActor.INSTANCE.getCustomerInfo().hasActiveEntitlement("premium");
+    }
+}
+```
+
+The SDK provides no Java callback facade. Suspend functions such as `configure`,
+`offerings` and `purchase` have a JVM `Continuation` parameter. Wrap them in
+an app-owned Kotlin coroutine and expose callbacks to Java.
 
 ## Related
 

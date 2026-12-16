@@ -316,7 +316,7 @@ const WhaleCapCents = z
 	.max(1_000_000_000)
 	.nullish()
 	.describe(
-		'Whale cap in cents: when a money goal is tested, each user counts for at most this much revenue, so one big spender cannot decide the result. null selects the default, 50000 ($500). Editable only before the first assignment: once any user is assigned, a different value is refused with 409 EXPERIMENT_ANALYSIS_PLAN_LOCKED.',
+		'Whale cap in cents: when a money goal is tested, each user counts for at most this much revenue, so one big spender cannot decide the result. null selects the default, 50000 ($500). Editable only before the experiment starts. Once it leaves draft, changing the cap returns 409 EXPERIMENT_ANALYSIS_PLAN_LOCKED even when paused with zero assignments.',
 	)
 const NewUsersOnly = z
 	.boolean()

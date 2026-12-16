@@ -602,11 +602,15 @@ describe('manage_experiments rollout and analysis plan', () => {
 		}>
 		const manage = tools.find((tool) => tool.name === 'manage_experiments')
 		for (const phrase of [
+			'analysis plan locks when the experiment starts (leaves draft)',
+			'paused with zero assignments',
+			'refuses to_draft once the experiment has started or assigned anyone',
 			'409 EXPERIMENT_ANALYSIS_PLAN_LOCKED',
 			'use rollout_variant, never new weights',
-			'requireWinner: true',
 			'server verifies the winner, SRM and guardrails',
-			'only for an explicit manual override',
+			'replace a live rollout on the same run or another run of the same key',
+			'requireWinner: true returns 409 Conflict ("An existing rollout would be replaced")',
+			'requireWinner: false only for an explicit manual override confirmed by the user',
 			'every user it already assigned',
 			'clear_rollout stops serving the variant',
 			'Starting, pausing, resuming or stopping an experiment, rolling a variant out and clearing a rollout all change what live customers see, so confirm with the user first.',
@@ -614,8 +618,6 @@ describe('manage_experiments rollout and analysis plan', () => {
 			'results.decision',
 			'roughly day 14',
 			'roughly day 37',
-			'trial starters per arm',
-			'paying users per arm',
 			'srm_mismatch',
 		]) {
 			expect(manage?.description).toContain(phrase)
@@ -624,6 +626,9 @@ describe('manage_experiments rollout and analysis plan', () => {
 		const read = tools.find((tool) => tool.name === 'get_config')
 		for (const phrase of [
 			'earliestVerdictAt',
+			'userToTrialConversionRate, newTrials, trialsCancellationRate and trialToPaidConversionRate count trial starters per arm',
+			'subscriptionsCancellationRate counts subscribers per arm',
+			'Paying-user and revenue goals count paying users per arm',
 			'contradictory_evidence blocks winner publication',
 			"'maturing' means at least one guardrail remains untested",
 			'Do not treat the winner as confirmed',
@@ -633,9 +638,12 @@ describe('manage_experiments rollout and analysis plan', () => {
 			expect(read?.description).toContain(phrase)
 			expect(manage?.description).toContain(phrase)
 		}
-		expect(JSON.stringify(manage?.inputSchema)).toContain(
-			'Editable only before the first assignment',
+		const schema = JSON.stringify(manage?.inputSchema)
+		expect(schema).toContain('Editable only before the experiment starts')
+		expect(schema).toContain(
+			'changing the cap returns 409 EXPERIMENT_ANALYSIS_PLAN_LOCKED even when paused with zero assignments',
 		)
+		expect(schema).not.toContain('Editable only before the first assignment')
 	})
 })
 
