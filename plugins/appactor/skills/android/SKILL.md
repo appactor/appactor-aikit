@@ -56,7 +56,7 @@ Response-signature verification is on by default and is not configurable from
 
 ```kotlin
 val info = AppActor.logIn("user-123")     // AppActorCustomerInfo
-val didLogOut = AppActor.logOut()          // Boolean
+AppActor.logOut()                          // Unit
 val id = AppActor.appUserId                // String?
 val anon = AppActor.isAnonymous            // Boolean
 AppActor.reset()
@@ -70,14 +70,6 @@ val offering = offerings.current
 val annual = offering?.packageFor(AppActorPackageType.Annual)
 val onboarding = offerings["onboarding"]           // by offeringKey (the dashboard lookup key)
 ```
-
-`offerings(fetchPolicy)` controls freshness:
-
-| Policy | Behaviour |
-|---|---|
-| `FreshIfStale` (default) | serve fresh cache immediately; wait for the network when stale or missing |
-| `ReturnCachedThenRefresh` | serve cache immediately, refresh in the background |
-| `CacheOnly` | cache only; throws when nothing suitable is cached |
 
 Bundle a fallback for a first launch with no network. `setFallbackOfferings` may
 be called **before or after** `configure`, and the fallback is used only when
@@ -143,21 +135,17 @@ val configs = AppActor.getRemoteConfigs()
 val showTrial = AppActor.getRemoteConfigBool("show_trial")     // Boolean?
 val headline = AppActor.getRemoteConfigString("paywall_headline")
 
-val paywall = AppActor.getExperiment("paywall_test")
-if (paywall.isVariant("annual_first")) { /* … */ }
-val showTrial = AppActor.getExperiment("trial_test").boolValue(defaultValue = false)
-val title = AppActor.getExperiment("copy_test")["title"]?.stringValue ?: "Welcome"
+val assignment = AppActor.getExperimentAssignment("paywall_test")
+val annualFirst = assignment?.variantKey == "annual_first"
 ```
 
 The remote-config typed getters (`getRemoteConfigBool/String/Number/Int`) are
 non-suspending reads over the synced snapshot and return `null` when the key is
 missing or the type does not match — always supply your own default.
 
-`getExperiment` never returns `null`. When the customer is not in the experiment
-`isEnrolled` is `false`, `variantKey` is `null`, and every typed getter
-(`boolValue / stringValue / intValue / doubleValue(defaultValue)`, `["key"]`)
-returns its default — render control, do not retry. `getExperimentAssignment`
-is the raw nullable underneath (`getExperiment(...).assignment`).
+Call the suspend function `getExperimentAssignment` with the experiment key.
+It returns `null` when the customer has no assignment. Render control for a
+missing assignment or an unfamiliar variant key. No retry is needed.
 
 ## Errors
 
@@ -219,8 +207,7 @@ and `setPhoneNumber`.
 `AppActorJava` mirrors the suspend API with `@JvmStatic` `...Async` methods that
 take callbacks: `configureAsync`, `logInAsync`, `logOutAsync`,
 `getOfferingsAsync`, `getOfferingAsync`, `getCustomerInfoAsync`,
-`getRemoteConfigsAsync`, `getExperimentAsync`, `getExperimentAssignmentAsync`,
-`getStorefrontAsync`,
+`getRemoteConfigsAsync`, `getExperimentAssignmentAsync`, `getStorefrontAsync`,
 `getStoreCapabilitiesAsync`, `purchaseAsync`.
 
 ## Related

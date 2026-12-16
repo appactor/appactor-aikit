@@ -142,6 +142,19 @@ const toolCases = [
 			mode: 'prefer_decline',
 		},
 	},
+	{
+		name: 'manage_experiments',
+		scope: 'config:write',
+		path: '/v1/internal/mcp/experiments',
+		arguments: {
+			action: 'rollout_variant',
+			organizationId,
+			idempotencyKey: 'rollout-winner-1',
+			experimentId: ids.secondary,
+			variantId: resourceId,
+			requireWinner: true,
+		},
+	},
 ] as const
 
 describe('MCP controlled write tools', () => {
@@ -208,6 +221,7 @@ describe('MCP controlled write tools', () => {
 			'manage_apple_ads_negative_keywords',
 		])
 		const expectedAnnotations = {
+			manage_experiments: { destructiveHint: true, openWorldHint: false },
 			manage_products: { destructiveHint: true, openWorldHint: true },
 			manage_entitlements: { destructiveHint: true, openWorldHint: false },
 			manage_offerings: { destructiveHint: true, openWorldHint: false },
@@ -307,6 +321,12 @@ describe('MCP controlled write tools', () => {
 				return Response.json({
 					data: updateOutcome({ changed: ['name'] }),
 					requestId: 'request-6',
+				})
+			}
+			if (verified.payload.tool === 'manage_experiments') {
+				return Response.json({
+					data: succeeded('rollout_variant', { supersededExperimentId: null }),
+					requestId: 'request-10',
 				})
 			}
 			if (verified.payload.tool === 'manage_refund_saver') {

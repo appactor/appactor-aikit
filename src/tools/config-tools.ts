@@ -39,19 +39,26 @@ const EXPERIMENT_LIVE_CHANGE_RULE =
 	'Starting, pausing, resuming or stopping an experiment, rolling a variant out and clearing a rollout all change what live customers see, so confirm with the user first.'
 
 /** How to read an experiment result; shared by the tool that reads results and the one that acts on them. */
-const EXPERIMENT_RESULTS_RULE =
-	"An experiment has one verdict, its result summary's decision (results.decision in get_config), the same in every resultMode: resultMode changes only the descriptive totals. status winner or control_wins with isReady true is a verdict; beside a winner check guardrailStatus (guardrail_regression: the winner is proven worse on a guardrail; maturing: a guardrail is not tested for it yet). While collecting, decision.earliestVerdictAt gives the earliest possible verdict. A userToTrialConversionRate or newTrials primary goal needs enough trial starters per arm and can reach a verdict roughly day 14 after the first assignment. Other primary goals need enough paying users per arm and can reach a verdict roughly day 37. A winner also needs a significant difference. An SRM mismatch (srm.status mismatch; decision status locked, reason srm_mismatch) means users did not split as the weights say, so the results cannot be trusted."
+const EXPERIMENT_RESULTS_RULE = [
+	'Read results.decision in get_config. Every resultMode shares the same verdict and changes only the descriptive totals.',
+	'Check status (winner or control_wins), isReady and guardrailStatus together. contradictory_evidence blocks winner publication. A guardrail_regression means the primary winner performed worse on a guardrail.',
+	"guardrailStatus: 'maturing' means at least one guardrail remains untested. Do not treat the winner as confirmed even if isReady is true. no_regression means no guardrail regression has been detected yet. It does not prove non-inferiority.",
+	'While collecting, decision.earliestVerdictAt gives the earliest possible verdict. A userToTrialConversionRate or newTrials primary goal needs enough trial starters per arm and can reach a verdict roughly day 14 after the first assignment. Other primary goals need enough paying users per arm and can reach a verdict roughly day 37. A winner also needs a significant difference.',
+	'An SRM mismatch (srm.status mismatch, decision status locked, reason srm_mismatch) means users did not split as the weights say, so the results cannot be trusted.',
+].join(' ')
 
 const GET_CONFIG_DESCRIPTION = [
 	'Read remote config values with their targeting rules, and experiments with their variants, lifecycle and result summaries.',
 	EXPERIMENT_RESULTS_RULE,
-	'Every write to these resources needs the updatedAt this tool returns, so read before you write. This tool is read-only.',
+	'Read before writing to get the current updatedAt and variant weights for concurrency checks. This tool is read-only.',
 ].join(' ')
 
 const MANAGE_EXPERIMENTS_DESCRIPTION = [
 	'Create or update experiments and their variants; start, pause, resume, stop, or return an experiment to draft; roll one variant out to everyone, or stop serving a rollout.',
+	'For create, provide exactly one of projectId or appId.',
 	'Variant weights are basis points and must sum to 10000. update, update_variant and replace_variant_weights work only on a draft or paused experiment, and create_variants only while it has no variants.',
 	EXPERIMENT_PLAN_LOCK_RULE,
+	'For a confirmed winner, always pass requireWinner: true on rollout_variant so the server verifies the winner, SRM and guardrails. Omit requireWinner only for an explicit manual override requested by the user.',
 	EXPERIMENT_ROLLOUT_RULE,
 	EXPERIMENT_LIVE_CHANGE_RULE,
 	EXPERIMENT_RESULTS_RULE,

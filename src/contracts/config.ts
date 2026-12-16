@@ -275,6 +275,7 @@ const Goal = z
 		isPrimary: z.boolean().optional().default(false),
 	})
 	.strict()
+const Goals = z.array(Goal).max(10).optional()
 const VariantWeights = z
 	.array(
 		z
@@ -320,11 +321,30 @@ const WhaleCapCents = z
 const NewUsersOnly = z
 	.boolean()
 	.describe('Assign only users first seen after the experiment started.')
+const NullableTargetId = ResourceId.toLowerCase().nullish()
+const ExperimentTargeting = {
+	layerId: NullableTargetId,
+	layerStartBp: z.number().int().min(0).max(9999).nullish(),
+	layerEndBp: z.number().int().min(1).max(10000).nullish(),
+	exposureMode: z.enum(['assignment', 'explicit']).optional(),
+	targetAppIds: z.array(ResourceId).max(100).optional(),
+	targetPlatforms: z.array(Platform).max(2).optional(),
+}
+const VariantTarget = {
+	isHoldout: z.boolean().optional(),
+	targetType: z
+		.enum(['custom_json', 'offering', 'screen', 'remote_config'])
+		.optional(),
+	offeringId: NullableTargetId,
+	screenRevisionId: NullableTargetId,
+	remoteConfigValueId: NullableTargetId,
+}
 const CreateVariant = z
 	.object({
 		key: ExperimentKey,
 		name: z.string().max(200).nullish(),
 		isControl: z.boolean().optional().default(false),
+		...VariantTarget,
 		weightBp: z.number().int().min(0).max(10000),
 		valueType: ConfigValueType.optional().default('json'),
 		payload: z.unknown().optional().default({}),
@@ -337,7 +357,8 @@ export const ManageExperimentsRequestSchema = z.discriminatedUnion('action', [
 			action: z.literal('create'),
 			organizationId: OrganizationId,
 			idempotencyKey: IdempotencyKey,
-			appId: ResourceId,
+			projectId: ResourceId.optional(),
+			appId: ResourceId.optional(),
 			key: ExperimentKey,
 			name: z.string().max(200).nullish(),
 			description: z.string().max(2000).nullish(),
@@ -354,10 +375,19 @@ export const ManageExperimentsRequestSchema = z.discriminatedUnion('action', [
 				.max(10)
 				.optional()
 				.default([]),
-			goals: z.array(Goal).max(10).optional().default([]),
+			...ExperimentTargeting,
+			goals: Goals.default([]),
 			whaleCapCents: WhaleCapCents,
 		})
-		.strict(),
+		.strict()
+		.superRefine(({ projectId, appId }, ctx) => {
+			if ((projectId === undefined) === (appId === undefined)) {
+				ctx.addIssue({
+					code: 'custom',
+					message: 'Provide exactly one of projectId or appId.',
+				})
+			}
+		}),
 	z
 		.object({
 			action: z.literal('update'),
@@ -370,7 +400,8 @@ export const ManageExperimentsRequestSchema = z.discriminatedUnion('action', [
 			trafficAllocationBp: z.number().int().min(0).max(10000).optional(),
 			newUsersOnly: NewUsersOnly.optional(),
 			targetingConditions: z.array(ConfigCondition).max(10).optional(),
-			goals: z.array(Goal).max(10).optional(),
+			...ExperimentTargeting,
+			goals: Goals,
 			whaleCapCents: WhaleCapCents,
 		})
 		.strict(),
@@ -403,6 +434,7 @@ export const ManageExperimentsRequestSchema = z.discriminatedUnion('action', [
 			key: ExperimentKey.optional(),
 			name: z.string().max(200).nullish(),
 			isControl: z.boolean().optional(),
+			...VariantTarget,
 			// No weightBp: the API rejects any value that differs from the stored
 			// one. Weights change through replace_variant_weights.
 			valueType: ConfigValueType.optional(),
@@ -426,6 +458,7 @@ export const ManageExperimentsRequestSchema = z.discriminatedUnion('action', [
 			idempotencyKey: IdempotencyKey,
 			experimentId: ResourceId,
 			variantId: ResourceId,
+			requireWinner: z.boolean().optional(),
 			expectedUpdatedAt: ExpectedUpdatedAt.optional(),
 		})
 		.strict(),
