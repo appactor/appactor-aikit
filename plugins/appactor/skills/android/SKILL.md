@@ -170,6 +170,22 @@ there is no assignment. Render control for a missing or unfamiliar variant.
 Alternatively, `AppActor.experiment("paywall_test")` suspends and returns an
 `AppActorExperiment` with `isEnrolled` and a nullable `variantKey`.
 
+Both exposure calls suspend. `AppActor.trackExposure(experimentKey: String): Boolean`
+uses the cached assignment. `AppActor.trackExposure(assignment: AppActorExperimentAssignment): Boolean`
+reports the supplied assignment directly. Neither evaluates or enrolls the user.
+
+Only a newly accepted exposure returns `true`, once per enrollment. A cache
+miss, holdout, non-explicit assignment, `!shouldReportExposure`, or a reported,
+suppressed or in-flight exposure returns `false`. Network and HTTP failures
+also return `false`.
+
+The SDK queues `accepted: false` (also returns `false`), network errors, 408,
+429, 5xx and unsigned HTTP errors for offline retry. It drains the queue
+(up to 50 per user, 7-day TTL) on startup and foreground. A signed 404
+permanently suppresses retries for that enrollment. A blank key throws
+`AppActorError.InvalidConfiguration`. Calling before configuration throws
+`AppActorError.NotConfigured`.
+
 ## Errors
 
 `AppActorError` is a sealed subclass of `IllegalStateException`. Handle

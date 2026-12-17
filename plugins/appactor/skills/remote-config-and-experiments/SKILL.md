@@ -211,6 +211,17 @@ Assignment is sticky per customer, so a customer sees one variant consistently.
 Branch on `variantKey`, or read the variant's `payload` when the variant carries
 data (copy, price ordering, feature flags) rather than a single flag.
 
+With `exposureMode: "explicit"`, reading an eligible assignment can already
+report exposure in the background. To report a cached assignment when showing
+the variant, call the SDK without evaluating or enrolling the user.
+
+- Swift — `try await AppActor.shared.trackExposure(experimentKey: "paywall_headline_test")`
+- Kotlin — `AppActor.trackExposure("paywall_headline_test")` from a coroutine
+- Flutter and React Native — `await AppActor.instance.trackExposure('paywall_headline_test')`
+
+The SDK skips holdouts and assignments with `shouldReportExposure == false`.
+Only a newly accepted exposure returns `true`, once per enrollment.
+
 ### Lifecycle
 
 `draft` → `start` → `running`, then `pause`/`resume`, and `stop` when it is

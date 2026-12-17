@@ -172,6 +172,18 @@ stored type does not match — always supply your own default.
 returns its default — render control, do not retry. `getExperimentAssignment`
 is the raw nullable underneath (`.assignment`).
 
+`await AppActor.instance.trackExposure('paywall_test')` reports a cached
+explicit assignment without evaluating or enrolling the user. The `Promise<boolean>`
+resolves to `true` only for a newly accepted exposure, once per enrollment.
+A cache miss, holdout, non-explicit assignment, disabled reporting or a
+reported, suppressed or in-flight exposure resolves to `false`.
+
+On iOS and Android, `accepted: false` and network or HTTP failures resolve to
+`false`. Both SDKs queue `accepted: false` and transient failures for offline
+retry (7-day TTL, drained on startup and foreground). A signed 404 permanently
+suppresses retries for that enrollment. A blank key or an unconfigured SDK
+rejects the promise with `AppActorError`.
+
 ## Errors
 
 `AppActorError extends Error` with `code`, `detail`, `requestId`, `scope`, and

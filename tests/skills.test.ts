@@ -102,6 +102,18 @@ describe('AppActor plugin', () => {
 })
 
 describe('shipped experiment guidance', () => {
+	test.each([
+		['ios', 'try await AppActor.shared.trackExposure(experimentKey:'],
+		['android', 'AppActor.trackExposure(experimentKey: String): Boolean'],
+		['flutter', "await AppActor.instance.trackExposure('paywall_test')"],
+		['react-native', "await AppActor.instance.trackExposure('paywall_test')"],
+		['remote-config-and-experiments', 'AppActor.trackExposure("'],
+	])('%s documents explicit exposure reporting', (name, call) => {
+		const source = skillSources.get(name) as string
+		expect(source).toContain(call)
+		expect(source).toContain('once per enrollment')
+	})
+
 	test.each(['android', 'remote-config-and-experiments'])(
 		'%s reads nullable Android assignments by key',
 		(name) => {
@@ -116,6 +128,12 @@ describe('shipped experiment guidance', () => {
 	const guidance = (skillSources.get('remote-config-and-experiments') as string)
 		.replaceAll('`', '')
 		.replace(/\s+/g, ' ')
+
+	test('shows explicit exposure calls for all four SDKs', () => {
+		expect(guidance).toContain('exposureMode: "explicit"')
+		expect(guidance).toContain('AppActor.shared.trackExposure(experimentKey:')
+		expect(guidance).toContain('await AppActor.instance.trackExposure(')
+	})
 
 	test('starting locks the plan even before any assignment', () => {
 		expect(guidance).toContain('analysis plan locks when the experiment starts')
@@ -159,6 +177,64 @@ describe('shipped experiment guidance', () => {
 			'live primary verdict of better or worse can change to inconclusive with reason contradictory_evidence. This blocks winner publication',
 		)
 		expect(guidance).not.toContain('verdict is sticky')
+	})
+})
+
+describe('shipped iOS guidance', () => {
+	const ios = skillSources.get('ios') as string
+
+	test('configures asynchronously on supported platforms', () => {
+		expect(ios).toContain('iOS 16+')
+		expect(ios).toContain('macOS 13+')
+		expect(ios).not.toContain('iOS 15+')
+		expect(ios).toContain('try await AppActor.configure(')
+		expect(ios).not.toMatch(/^\s*await AppActor\.configure\(/m)
+		expect(ios.replace(/\s+/g, ' ')).toContain(
+			'without blocking on the network',
+		)
+		expect(ios).toContain('await AppActor.shared.reset()')
+	})
+
+	test('checks identity before Void logout', () => {
+		expect(ios).toContain('appUserId: String?')
+		expect(ios).toContain('AppActor.shared.isAnonymous')
+		expect(ios).toContain('try await AppActor.shared.logOut()')
+		expect(ios).not.toContain('let didLogOut')
+	})
+
+	test('uses key-based offerings, cached values and both fallback APIs', () => {
+		expect(ios).toContain('AppActor.shared.offerings()')
+		expect(ios).toContain('AppActor.shared.offering("onboarding")')
+		expect(ios).toContain('AppActor.shared.cachedOfferings')
+		expect(ios).toContain('setFallbackOfferings(from:)')
+		expect(ios).toContain('setFallbackOfferings(jsonData:)')
+		expect(ios).toContain('`AppActorOfferings.all` is keyed by `offeringKey`')
+		expect(ios).toContain('package(lookupKey:')
+		expect(ios).not.toContain('offerings(fetchPolicy:')
+		expect(ios).not.toMatch(
+			/getOfferings|freshIfStale|returnCachedThenRefresh|cacheOnly/,
+		)
+	})
+
+	test('handles all purchase outcomes with public Swift APIs', () => {
+		for (const outcome of ['success', 'queued', 'cancelled', 'pending']) {
+			expect(ios).toContain(`case .${outcome}`)
+		}
+		expect(ios).toContain('AppActor.shared.onReceiptPipelineEvent')
+		expect(ios).not.toMatch(
+			/UIKit bridge|AppActorBridge|setReceiptPipelineListener/,
+		)
+		expect(ios).not.toContain('drainReceiptQueueAndRefreshCustomer')
+	})
+
+	test('documents cached config and both exposure overloads', () => {
+		expect(ios).toContain('cachedRemoteConfigs')
+		for (const suffix of ['', 'Bool', 'String', 'Number', 'Int']) {
+			expect(ios).toContain(`\`getRemoteConfig${suffix}\``)
+		}
+		expect(ios).toContain('trackExposure(experimentKey:)')
+		expect(ios).toContain('trackExposure(assignment:)')
+		expect(ios).toContain('async throws -> Bool')
 	})
 })
 

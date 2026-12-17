@@ -175,6 +175,18 @@ values without a network call.
 `experiment['key']`) returns its default — render control, do not retry.
 `getExperimentAssignment` is the raw nullable underneath (`.assignment`).
 
+`await AppActor.instance.trackExposure('paywall_test')` reports a cached
+explicit assignment without evaluating or enrolling the user. The `Future<bool>`
+completes with `true` only for a newly accepted exposure, once per enrollment.
+A cache miss, holdout, non-explicit assignment, disabled reporting or a
+reported, suppressed or in-flight exposure yields `false`.
+
+On iOS and Android, `accepted: false` and network or HTTP failures yield
+`false`. Both SDKs queue `accepted: false` and transient failures for offline
+retry (7-day TTL, drained on startup and foreground). A signed 404 permanently
+suppresses retries for that enrollment. A blank key or an unconfigured SDK
+throws `AppActorError`.
+
 ## Errors
 
 Failures throw `AppActorError` with a numeric `code`, plus `message`, `detail`,

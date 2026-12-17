@@ -1,6 +1,6 @@
 ---
 name: ios
-description: Integrate the AppActor iOS/Swift SDK — configure, identify users, fetch offerings, purchase with StoreKit 2, check entitlements, read remote config and experiment assignments, handle AppActorError, and use the UIKit bridge. Use when working on in-app purchases or subscriptions in a Swift/SwiftUI/UIKit app that uses AppActor, or when the user mentions AppActor with iOS or Swift.
+description: Integrate the AppActor iOS/Swift SDK — configure, identify users, fetch offerings, purchase with StoreKit 2, check entitlements, read remote config and experiment assignments, track exposures, handle AppActorError, and use UIKit callbacks. Use when working on in-app purchases or subscriptions in a Swift/SwiftUI/UIKit app that uses AppActor, or when the user mentions AppActor with iOS or Swift.
 ---
 
 # AppActor — iOS (Swift)
@@ -10,7 +10,7 @@ is a `@MainActor` singleton, `AppActor.shared`, with `async throws` methods.
 `AppActor.shared` is `nonisolated static let`, so referencing it from any
 isolation domain is fine — the methods are what hop to the main actor.
 
-Platforms: iOS 15+, macOS 12+ (`Package.swift`). Products: `AppActor` for apps,
+Platforms: iOS 16+, macOS 13+ (`Package.swift`). Products: `AppActor` for apps,
 `AppActorPlugin` for cross-platform wrappers.
 
 ## The one rule
@@ -35,25 +35,25 @@ Also available: `activeEntitlements`, `activeEntitlementKeys`, and the full
 ```swift
 import AppActor
 
-await AppActor.configure(
+try await AppActor.configure(
     apiKey: "pk_ios_...",
     appUserId: yourUserId,                 // omit to start anonymous
     options: .init(logLevel: .warn)
 )
 ```
 
-`configure` is a `static func` on the type and returns once the startup sequence
-has run. It does not throw. A second call is a silent no-op — it logs a warning
-and returns without re-running startup — so call `reset()` first if you need to
-reconfigure. Every other API throws `AppActorError.notConfigured` until the
-first configure completes.
+The entry point is `public static func configure(apiKey:appUserId:options:) async throws`.
+Invalid local configuration throws `AppActorError`. The SDK warms disk and
+StoreKit caches synchronously, then starts background bootstrap without
+blocking on the network. It ignores repeat calls while configured or resetting.
+To reconfigure, call `await AppActor.shared.reset()` first.
 
 Apple Search Ads attribution is opt-in and must be enabled **after** configure
 has returned — calling it earlier throws `notConfigured`. (The Flutter wrapper
 is the opposite: there you stage it before `configure`.)
 
 ```swift
-await AppActor.configure(apiKey: "pk_ios_...")
+try await AppActor.configure(apiKey: "pk_ios_...")
 try AppActor.shared.enableAppleSearchAdsTracking()
 ```
 
@@ -61,9 +61,14 @@ try AppActor.shared.enableAppleSearchAdsTracking()
 
 ```swift
 let info = try await AppActor.shared.logIn(newAppUserId: "user-123")
-let didLogOut = try await AppActor.shared.logOut()
-await AppActor.shared.reset()
+if !AppActor.shared.isAnonymous {
+    try await AppActor.shared.logOut()
+}
 ```
+
+`appUserId: String?` and `isAnonymous: Bool` are synchronous `nonisolated`
+properties on `AppActor.shared`. `logOut()` returns `Void` and throws
+`AppActorError` with kind `.validation` if the user is already anonymous.
 
 ## Offerings and paywalls
 
@@ -71,33 +76,28 @@ await AppActor.shared.reset()
 let offerings = try await AppActor.shared.offerings()
 let offering = offerings.current
 let annual = offering?.annual                     // or .monthly, .weekly, .lifetime
-let custom = offering?.package(for: .threeMonth)
-let onboarding = offerings["onboarding"]          // by offeringKey (the dashboard lookup key)
+let quarterly = offering?.package(for: .threeMonth)
+let custom = offering?.package(lookupKey: "intro")
+let onboarding = offerings["onboarding"]
 ```
 
-`offerings(fetchPolicy:)` controls freshness (`getOfferings` exists only on the
-bridge, not on `AppActor.shared`):
+`try await AppActor.shared.offering("onboarding")` fetches and looks up one
+offering, returning `nil` if absent. `AppActor.shared.cachedOfferings` is a
+synchronous `nonisolated` snapshot, or `nil` before the cache is populated.
 
-| Policy | Behaviour |
-|---|---|
-| `.freshIfStale` (default) | serve fresh cache immediately; wait for the network when the cache is stale or missing |
-| `.returnCachedThenRefresh` | serve suitable cache immediately, refresh in the background |
-| `.cacheOnly` | cache only; **throws** when no locale-compatible cache exists |
+`AppActorOfferings.all` is keyed by `offeringKey` (the lookup key, falling
+back to the server `id`). `offering(_:)` and the subscript use that same key.
+Use `offering(id:)` for a server id and `allOfferings` for a list (current
+first). Select packages by type with `package(for:)` or by exact lookup key
+with `package(lookupKey:)`.
 
-Use `.returnCachedThenRefresh` when a paywall must appear instantly and you can
-live with prices updating a moment later.
-
-For first launch with no network, ship a fallback:
+For an offline first launch, call `setFallbackOfferings(from:)` with a bundled
+file URL or `setFallbackOfferings(jsonData:)` with raw JSON before or after
+`configure()`.
 
 ```swift
 try await AppActor.shared.setFallbackOfferings(from: bundledJSONURL)
 ```
-
-`AppActorOfferings` also exposes `allOfferings` (current first), `offering(_:)` /
-the subscript (both by `offeringKey`), `offering(id:)` (server id), `all` (keyed by
-server id), `productEntitlements`, and `verification`. Every `AppActorOffering`
-has `offeringKey`. `AppActor.shared.offering("onboarding")` fetches and looks up
-in one call.
 
 ## Purchase
 
@@ -110,6 +110,10 @@ guard let annualPackage = annual else { return }   // nothing to sell on this pa
 switch try await AppActor.shared.purchase(package: annualPackage) {
 case .success(let customerInfo, _):
     unlock(if: customerInfo.hasActiveEntitlement("premium"))
+case .queued(let customerInfo, _):
+    let hasPremium = customerInfo?.hasActiveEntitlement("premium") == true
+    unlock(if: hasPremium)
+    if !hasPremium { showProcessing() }
 case .cancelled:
     break                       // the user dismissed the sheet; not an error
 case .pending:
@@ -117,9 +121,9 @@ case .pending:
 }
 ```
 
-`AppActorPurchaseResult` is an enum — `success(customerInfo:purchaseInfo:)`,
-`cancelled`, `pending` — so the compiler forces you to handle cancellation and
-deferral rather than treating either as a failure.
+An `AppActorPurchaseResult` of `.queued` means StoreKit completed the purchase
+and the receipt is queued for automatic retry. The optional `customerInfo`
+can contain offline entitlements. Watch `onCustomerInfoChanged` for updates.
 
 Overloads take `quantity:`, `placement:` (an analytics label), a StoreKit
 `Product` directly, or a `PurchaseIntent` from a promoted App Store purchase.
@@ -129,7 +133,6 @@ Restore and sync:
 ```swift
 try await AppActor.shared.restorePurchases(syncWithAppStore: true)
 try await AppActor.shared.syncPurchases()
-try await AppActor.shared.drainReceiptQueueAndRefreshCustomer()
 ```
 
 Wire only `restorePurchases` to a user-facing "Restore Purchases" button. App
@@ -146,10 +149,7 @@ AppActor.shared.onDeferredPurchaseResolved = { productId, info in ... }
 AppActor.shared.onReceiptPipelineEvent = { detail in ... }
 ```
 
-`onReceiptPipelineEvent` hands you an `AppActorReceiptPipelineEventDetail`. The
-bridge exposes the same stream as `AppActorBridge.shared.setReceiptPipelineListener`,
-with a different payload type (`AppActorBridgeReceiptEvent`) — use the property
-in Swift.
+`onReceiptPipelineEvent` hands you an `AppActorReceiptPipelineEventDetail`.
 
 `onDeferredPurchaseResolved` is how Ask-to-Buy approvals reach you; a purchase
 that returns as pending finishes here.
@@ -164,15 +164,44 @@ let showTrial = try await AppActor.shared.experiment("trial_test").boolValue(def
 let title = try await AppActor.shared.experiment("copy_test")["title"]?.stringValue ?? "Welcome"
 ```
 
+Load remote config explicitly with `getRemoteConfigs()`. The synchronous
+`nonisolated` accessors `getRemoteConfig`, `getRemoteConfigBool`,
+`getRemoteConfigString`, `getRemoteConfigNumber`, `getRemoteConfigInt` and
+`cachedRemoteConfigs` read the cache and return `nil` before it loads.
+
 `experiment(_:)` never returns `nil`. When the customer is not in the experiment
 `isEnrolled` is `false`, `variantKey` is `nil`, and every typed getter
 (`boolValue / stringValue / intValue / doubleValue(default:)`, `["key"]`) returns
 its default — render control, do not retry. `getExperimentAssignment(experimentKey:)`
 is the raw optional underneath; `experiment(_:).assignment` is the same object.
 
+Assignment reads can already report exposure in the background. To report
+without evaluating or enrolling the user, look up a cached assignment by key
+or pass it directly. Both overloads are `@discardableResult` and
+`async throws -> Bool`.
+
+```swift
+try await AppActor.shared.trackExposure(experimentKey: "paywall_test")
+// Or pass an existing assignment
+// try await AppActor.shared.trackExposure(assignment: assignment)
+```
+
+`trackExposure(experimentKey:)` and `trackExposure(assignment:)` return `true`
+only when the server accepts a new exposure, once per enrollment. Both require
+`exposureMode == "explicit"`, `shouldReportExposure == true` and no holdout.
+They return `false` on a cache miss, an ineligible assignment or a network/HTTP
+failure. Already reported, suppressed or in-flight exposures also return `false`.
+
+`accepted == false` also returns `false` and queues an offline retry, as do
+network errors (including `URLError`), 408, 429, 5xx and unsigned 4xx.
+The SDK drains the queue (50 entries, 7-day TTL) on startup and foreground.
+A signed 404 permanently suppresses retries for that enrollment. A blank key
+throws `AppActorError` with kind `.validation`, and calling before configuration
+throws `.notConfigured`.
+
 ## Errors
 
-Everything throws `AppActorError`, a struct with `kind`, `httpStatus`, `code`,
+`AppActorError` is a struct with `kind`, `httpStatus`, `code`,
 `message`, `details`, `requestId`, `scope`, `retryAfterSeconds`, and
 `underlying`. Switch on `kind`:
 
@@ -181,8 +210,6 @@ do {
     _ = try await AppActor.shared.purchase(package: annualPackage)
 } catch let error as AppActorError {
     switch error.kind {
-    case .receiptQueuedForRetry:
-        showProcessing()                        // NOT a lost purchase, see below
     case .purchaseIneligible, .invalidOffer:
         hideOffer()
     case .productNotAvailableInStorefront:
@@ -199,21 +226,16 @@ A user dismissing the StoreKit sheet does **not** throw — both cancellation
 paths return `.cancelled`. `purchaseFailed` means StoreKit itself rejected the
 purchase.
 
-The full `Kind` set: `notConfigured`, `alreadyConfigured`, `validation`,
+The general `Kind` cases are `notConfigured`, `alreadyConfigured`, `validation`,
 `notAvailable`, `network`, `decoding`, `server`, `storeKitProductsMissing`,
 `customerNotFound`, `purchaseFailed`, `receiptPostFailed`,
 `receiptQueuedForRetry`, `purchaseAlreadyInProgress`,
-`productNotAvailableInStorefront`, `signatureVerificationFailed`,
+`productNotAvailableInStorefront`, `invalidOffer`, and `purchaseIneligible`.
+
+The six signature-related kinds are `signatureVerificationFailed`,
 `signatureTimestampOutOfRange`, `signatureMissing`, `nonceMismatch`,
-`intermediateCertInvalid`, `intermediateKeyExpired`, `invalidOffer`,
-`purchaseIneligible`.
-
-`receiptQueuedForRetry` means StoreKit completed the purchase and the receipt is
-queued for automatic retry against the server. The customer paid. Show a
-"processing" state and unlock from `onCustomerInfoChanged`, never an error.
-
-The four signature kinds and `nonceMismatch` indicate a response that failed
-verification — treat them as "do not unlock", not as "retry".
+`intermediateCertInvalid`, and `intermediateKeyExpired`. Never unlock from
+a response that failed verification.
 
 ## Verification and offline
 
@@ -236,12 +258,6 @@ let diagnostics = await AppActor.shared.asaDiagnostics()
 
 `setAttributes`, `setAttribute`, `unsetAttribute`, `setEmail`, `setDisplayName`,
 and `setPhoneNumber`.
-
-## The bridge
-
-`AppActorBridge.shared` exposes the same operations with completion handlers
-instead of `async`, for Objective-C callers and cross-platform wrappers. Prefer
-`AppActor.shared` in Swift.
 
 ## Related
 
