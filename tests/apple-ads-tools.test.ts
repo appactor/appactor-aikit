@@ -3,7 +3,12 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { jwtVerify } from 'jose'
 import {
+	AppleAdsReportResponseSchema,
+	GetAppleAdsAdGroupsResponseSchema,
+	GetAppleAdsCampaignsResponseSchema,
 	GetAppleAdsKeywordsRequestSchema,
+	GetAppleAdsKeywordsResponseSchema,
+	GetAppleAdsNegativeKeywordsResponseSchema,
 	ManageAppleAdsAdGroupRequestSchema,
 	ManageAppleAdsCampaignRequestSchema,
 	ManageAppleAdsKeywordRequestSchema,
@@ -22,6 +27,37 @@ afterEach(stopTestServers)
 const ORGANIZATION_ID = '5c6a1a4e-3f4b-4d5e-9a6b-7c8d9e0f1a2b'
 
 describe('Apple Ads MCP tools', () => {
+	test('list and report schemas accept legacy responses and preserve pagination metadata', () => {
+		const report = { rows: [], selector: 'campaign', totalCount: 0 }
+		for (const { schema, legacy } of [
+			{ schema: GetAppleAdsCampaignsResponseSchema, legacy: { campaigns: [] } },
+			{ schema: GetAppleAdsAdGroupsResponseSchema, legacy: { adGroups: [] } },
+			{ schema: GetAppleAdsKeywordsResponseSchema, legacy: { keywords: [] } },
+			{
+				schema: GetAppleAdsNegativeKeywordsResponseSchema,
+				legacy: { negativeKeywords: [] },
+			},
+			{ schema: AppleAdsReportResponseSchema, legacy: report },
+		]) {
+			expect(schema.parse(legacy)).toEqual(legacy)
+			const paginated = {
+				...legacy,
+				totalCount: 10,
+				hasMore: true,
+				appleTotalCount: 12,
+			}
+			expect(schema.parse(paginated)).toEqual(paginated)
+		}
+
+		for (const totalCount of [undefined, null]) {
+			const result = AppleAdsReportResponseSchema.safeParse({
+				...report,
+				totalCount,
+			})
+			expect(result.success).toBe(false)
+		}
+	})
+
 	test('get_apple_ads_accounts requires workspace:read and binds to correct route', async () => {
 		let internalCall: Record<string, unknown> | null = null
 		const fixture = await createMcpAppFixture(async (request) => {
@@ -163,6 +199,8 @@ describe('Apple Ads MCP tools', () => {
 					],
 					selector: 'campaign',
 					totalCount: 1,
+					hasMore: false,
+					appleTotalCount: 1,
 				},
 				requestId: 'req-reports',
 			})
@@ -208,6 +246,11 @@ describe('Apple Ads MCP tools', () => {
 		expect(response.status).toBe(200)
 		const body = await response.json()
 		expect(body.result?.structuredContent?.rows[0].spend).toBe(45.5)
+		expect(body.result?.structuredContent).toMatchObject({
+			totalCount: 1,
+			hasMore: false,
+			appleTotalCount: 1,
+		})
 		expect(internalCall).toMatchObject({
 			path: '/v1/internal/mcp/apple-ads/reports',
 			method: 'POST',
@@ -659,6 +702,8 @@ describe('Apple Ads MCP tools', () => {
 						},
 					],
 					totalCount: 1,
+					hasMore: false,
+					appleTotalCount: 1,
 				},
 				requestId: 'req-camps',
 			})
@@ -682,6 +727,11 @@ describe('Apple Ads MCP tools', () => {
 			result?: { structuredContent?: { campaigns: Array<{ id: number }> } }
 		}
 		expect(body.result?.structuredContent?.campaigns[0].id).toBe(101)
+		expect(body.result?.structuredContent).toMatchObject({
+			totalCount: 1,
+			hasMore: false,
+			appleTotalCount: 1,
+		})
 		expect(query).toEqual({
 			limit: '10',
 			offset: '0',
