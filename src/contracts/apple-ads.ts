@@ -136,12 +136,18 @@ export const AppleAdsReportRequestSchema = AppleAdsSelectorSchema.extend({
 })
 export type AppleAdsReportRequest = z.input<typeof AppleAdsReportRequestSchema>
 
+const AppleAdsPaginationFields = {
+	hasMore: z.boolean().optional(),
+	appleTotalCount: z.number().int().min(0).optional(),
+}
+
 export const AppleAdsReportResponseSchema = z.object({
 	rows: z.array(PerformanceReportRowSchema).default([]),
 	reports: z.array(PerformanceReportRowSchema).optional(),
 	selector: z.string().default('campaign'),
 	entityType: z.string().optional(),
 	totalCount: z.number().int().min(0),
+	...AppleAdsPaginationFields,
 	summary: z
 		.object({
 			totalSpend: z.number().optional(),
@@ -158,6 +164,11 @@ export const AppleAdsReportResponseSchema = z.object({
 export type AppleAdsReportResponse = z.infer<
 	typeof AppleAdsReportResponseSchema
 >
+
+const AppleAdsListPaginationFields = {
+	totalCount: z.number().int().min(0).optional(),
+	...AppleAdsPaginationFields,
+}
 
 const AppleAdsOperationFields = {
 	operationId: z.string().optional(),
@@ -205,6 +216,7 @@ export type GetAppleAdsCampaignsRequest = z.input<
 export const GetAppleAdsCampaignsResponseSchema = z.object({
 	campaigns: z.array(AppleAdsCampaignSchema),
 	campaign: AppleAdsCampaignSchema.optional(),
+	...AppleAdsListPaginationFields,
 })
 export type GetAppleAdsCampaignsResponse = z.infer<
 	typeof GetAppleAdsCampaignsResponseSchema
@@ -308,6 +320,7 @@ export type GetAppleAdsAdGroupsRequest = z.input<
 export const GetAppleAdsAdGroupsResponseSchema = z.object({
 	adGroups: z.array(AppleAdsAdGroupSchema),
 	adGroup: AppleAdsAdGroupSchema.optional(),
+	...AppleAdsListPaginationFields,
 })
 export type GetAppleAdsAdGroupsResponse = z.infer<
 	typeof GetAppleAdsAdGroupsResponseSchema
@@ -409,6 +422,7 @@ export type GetAppleAdsKeywordsRequest = z.input<
 export const GetAppleAdsKeywordsResponseSchema = z.object({
 	keywords: z.array(AppleAdsKeywordSchema),
 	keyword: AppleAdsKeywordSchema.optional(),
+	...AppleAdsListPaginationFields,
 })
 export type GetAppleAdsKeywordsResponse = z.infer<
 	typeof GetAppleAdsKeywordsResponseSchema
@@ -507,6 +521,7 @@ export type GetAppleAdsNegativeKeywordsRequest = z.input<
 
 export const GetAppleAdsNegativeKeywordsResponseSchema = z.object({
 	negativeKeywords: z.array(AppleAdsNegativeKeywordSchema),
+	...AppleAdsListPaginationFields,
 })
 export type GetAppleAdsNegativeKeywordsResponse = z.infer<
 	typeof GetAppleAdsNegativeKeywordsResponseSchema
