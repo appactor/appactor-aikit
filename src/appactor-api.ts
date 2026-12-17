@@ -648,7 +648,8 @@ export class AppActorApiClient {
 	) {
 		const query = appleAdsSelectorQuery(request)
 		if (request.keywordId) query.set('keywordId', String(request.keywordId))
-		if (request.adGroupId) query.set('adGroupId', String(request.adGroupId))
+		if (request.adGroupId !== undefined)
+			query.set('adGroupId', String(request.adGroupId))
 		if (request.status) query.set('status', request.status)
 		if (request.limit !== undefined) query.set('limit', String(request.limit))
 		if (request.offset !== undefined)

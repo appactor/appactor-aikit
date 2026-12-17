@@ -159,6 +159,11 @@ export type AppleAdsReportResponse = z.infer<
 	typeof AppleAdsReportResponseSchema
 >
 
+const AppleAdsOperationFields = {
+	operationId: z.string().optional(),
+	previous: z.record(z.string(), z.unknown()).nullable().optional(),
+}
+
 // ── Campaigns ───────────────────────────────────────────────────────────────
 
 export const AppleAdsCampaignSchema = z.object({
@@ -175,6 +180,8 @@ export const AppleAdsCampaignSchema = z.object({
 	startTime: z.string().nullable().optional(),
 	endTime: z.string().nullable().optional(),
 	billingEvent: z.string().nullable().optional(),
+	bidStrategyType: z.string().nullable().optional(),
+	bidStrategyGoal: z.number().nullable().optional(),
 	creationTime: z.string().nullable().optional(),
 	modificationTime: z.string().nullable().optional(),
 })
@@ -255,6 +262,7 @@ export type ManageAppleAdsCampaignRequest = z.input<
 >
 
 export const ManageAppleAdsCampaignResponseSchema = z.object({
+	...AppleAdsOperationFields,
 	action: z.string(),
 	campaignId: z.number().optional(),
 	status: z.string().optional(),
@@ -351,6 +359,7 @@ export type ManageAppleAdsAdGroupRequest = z.input<
 >
 
 export const ManageAppleAdsAdGroupResponseSchema = z.object({
+	...AppleAdsOperationFields,
 	action: z.string(),
 	adGroupId: z.number().optional(),
 	status: z.string().optional(),
@@ -382,12 +391,16 @@ export const GetAppleAdsKeywordsRequestSchema = AppleAdsSelectorSchema.extend({
 	keywordId: EntityId.optional().describe(
 		'Specific keyword ID to fetch detail. If omitted, lists keywords.',
 	),
-	adGroupId: EntityId.describe(
-		'AdGroup ID to list keywords for (required by Apple Ads API).',
+	adGroupId: EntityId.optional().describe(
+		'Ad group ID to list keywords for. Required when keywordId is omitted.',
 	),
 	status: z.enum(['ACTIVE', 'ENABLED', 'PAUSED']).optional(),
 	limit: z.number().int().min(1).max(1000).default(50),
 	offset: z.number().int().min(0).default(0),
+}).refine((req) => req.keywordId !== undefined || req.adGroupId !== undefined, {
+	message:
+		'Give keywordId to fetch one keyword, or adGroupId to list keywords.',
+	path: ['adGroupId'],
 })
 export type GetAppleAdsKeywordsRequest = z.input<
 	typeof GetAppleAdsKeywordsRequestSchema
@@ -441,6 +454,7 @@ export type ManageAppleAdsKeywordRequest = z.input<
 >
 
 export const ManageAppleAdsKeywordResponseSchema = z.object({
+	...AppleAdsOperationFields,
 	action: z.string(),
 	keywordId: z.number().optional(),
 	status: z.string().optional(),
@@ -538,6 +552,7 @@ export type ManageAppleAdsNegativeKeywordRequest = z.input<
 >
 
 export const ManageAppleAdsNegativeKeywordResponseSchema = z.object({
+	...AppleAdsOperationFields,
 	action: z.string(),
 	negativeKeywordId: z.number().optional(),
 	status: z.string().optional(),

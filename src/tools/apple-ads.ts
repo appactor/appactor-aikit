@@ -362,7 +362,7 @@ export function registerAppleAdsTools(
 		{
 			title: 'Get Apple Ads Targeting Keywords',
 			description:
-				'List targeting keywords for an adgroup or get detail for a specific keyword ID on Apple Search Ads.',
+				'Fetch one Apple Search Ads targeting keyword by keywordId, or list targeting keywords by adGroupId.',
 			inputSchema: GetAppleAdsKeywordsRequestSchema,
 			outputSchema: GetAppleAdsKeywordsResponseSchema,
 			annotations: READ_TOOL_ANNOTATIONS_OPEN_WORLD,
