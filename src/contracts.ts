@@ -157,6 +157,9 @@ const PaginationFields = {
 	limit: z.number().int().min(1).max(100).default(50),
 	cursor: z.string().max(2048).optional(),
 }
+const AnalyticsGroupBySchema = z
+	.enum(['app', 'store', 'product', 'currency', 'country'])
+	.optional()
 const FiltersSchema = z
 	.object({
 		store: z.enum(['apple', 'google']).optional(),
@@ -180,19 +183,31 @@ export const AnalyticsRequestSchema = z
 			metric: z.enum([
 				'sales',
 				'proceeds',
-				'arpu',
 				'arppu',
+				'arpas',
 				'refunds',
 				'cohort_refunds',
 				'cohort_refund_rate',
+				'active_subscriptions',
+				'active_subscriptions_movement',
+				'new_paid_subscriptions',
+				'churn_rate',
+				'mrr_churn_rate',
+				'billing_issues',
+				'non_sub_revenue',
+				'new_vs_renewal_revenue',
+				'realized_ltv_customer',
+				'realized_ltv_payer',
 				'mrr',
 				'mrr_movement',
 				'arr',
 				'arr_movement',
 			]),
+			granularity: z.enum(['day', 'week', 'month', 'quarter']).optional(),
+			excludeIncomplete: z.boolean().optional(),
 			windowDays: WindowDaysSchema,
 			environment: EnvironmentSchema,
-			groupBy: z.enum(['store', 'product', 'currency', 'country']).optional(),
+			groupBy: AnalyticsGroupBySchema,
 			filters: FiltersSchema.optional(),
 		}),
 		AnalyticsScopeSchema.extend({
@@ -200,9 +215,7 @@ export const AnalyticsRequestSchema = z
 			metric: z.enum(['new_users', 'new_to_trial', 'new_to_paid']),
 			windowDays: WindowDaysSchema,
 			environment: EnvironmentSchema,
-			groupBy: z
-				.enum(['app', 'store', 'product', 'currency', 'country'])
-				.optional(),
+			groupBy: AnalyticsGroupBySchema,
 			filters: FiltersSchema.optional(),
 		}),
 		AnalyticsScopeSchema.extend({
@@ -212,10 +225,11 @@ export const AnalyticsRequestSchema = z
 				'new_trials',
 				'trial_renewal_cancelled',
 				'expired_trials',
+				'trial_conversion_rate',
 			]),
 			windowDays: WindowDaysSchema,
 			environment: EnvironmentSchema,
-			groupBy: z.enum(['store', 'product', 'currency', 'country']).optional(),
+			groupBy: AnalyticsGroupBySchema,
 			filters: FiltersSchema.optional(),
 		}),
 		AnalyticsScopeSchema.extend({
@@ -251,7 +265,72 @@ export const AnalyticsRequestSchema = z
 		}),
 	])
 	.superRefine((request, context) => {
+		const unsupported = (field: string, message: string) =>
+			context.addIssue({ code: 'custom', path: [field], message })
+
+		if (request.kind === 'revenue') {
+			const { metric, groupBy, granularity, excludeIncomplete, filters } =
+				request
+			if (
+				groupBy &&
+				(metric === 'mrr_movement' ||
+					metric === 'arr_movement' ||
+					metric === 'active_subscriptions_movement')
+			)
+				unsupported(
+					'groupBy',
+					`groupBy is not supported for metric '${metric}'.`,
+				)
+			if (
+				metric !== 'arppu' &&
+				((granularity && granularity !== 'day') || excludeIncomplete)
+			)
+				unsupported(
+					excludeIncomplete ? 'excludeIncomplete' : 'granularity',
+					"granularity and excludeIncomplete are currently supported only for metric 'arppu'.",
+				)
+			if (
+				metric === 'realized_ltv_customer' ||
+				metric === 'realized_ltv_payer'
+			) {
+				if (groupBy === 'product' || groupBy === 'currency')
+					unsupported(
+						'groupBy',
+						`groupBy '${groupBy}' is not supported for metric '${metric}'.`,
+					)
+				if (filters?.productId || filters?.currency)
+					unsupported(
+						'filters',
+						`Product and currency filters are not supported for metric '${metric}'.`,
+					)
+			}
+		}
+		if (request.kind === 'users' && request.metric === 'new_users') {
+			if (request.groupBy === 'product')
+				unsupported(
+					'groupBy',
+					"groupBy 'product' is only supported for new_to_trial and new_to_paid.",
+				)
+			if (request.filters?.productId)
+				unsupported(
+					'filters',
+					'filters.productId is only supported for new_to_trial and new_to_paid.',
+				)
+		}
 		if (request.kind !== 'asa') return
+		if (request.campaignId !== undefined && request.view === 'overview')
+			unsupported(
+				'campaignId',
+				"campaignId is not supported for view 'overview'.",
+			)
+		if (
+			request.adGroupId !== undefined &&
+			(request.view === 'overview' || request.view === 'campaigns')
+		)
+			unsupported(
+				'adGroupId',
+				`adGroupId is not supported for view '${request.view}'.`,
+			)
 		if (request.startDate > request.endDate) {
 			context.addIssue({
 				code: 'custom',
