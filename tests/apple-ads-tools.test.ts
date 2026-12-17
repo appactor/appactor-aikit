@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { jwtVerify } from 'jose'
 import {
+	GetAppleAdsKeywordsRequestSchema,
 	ManageAppleAdsAdGroupRequestSchema,
 	ManageAppleAdsCampaignRequestSchema,
 	ManageAppleAdsKeywordRequestSchema,
@@ -240,9 +241,13 @@ describe('Apple Ads MCP tools', () => {
 				data: {
 					action: 'create',
 					campaignId: 999888,
+					operationId: 'op-create',
+					previous: null,
 					status: 'PAUSED',
 					campaign: {
 						id: 999888,
+						bidStrategyType: 'MAX_CONVERSIONS',
+						bidStrategyGoal: 5,
 						name: 'Test MCP Campaign',
 						status: 'PAUSED',
 						dailyBudget: 25,
@@ -280,7 +285,12 @@ describe('Apple Ads MCP tools', () => {
 
 		expect(response.status).toBe(200)
 		const body = await response.json()
-		expect(body.result?.structuredContent?.campaignId).toBe(999888)
+		expect(body.result?.structuredContent).toMatchObject({
+			campaignId: 999888,
+			operationId: 'op-create',
+			previous: null,
+			campaign: { bidStrategyType: 'MAX_CONVERSIONS', bidStrategyGoal: 5 },
+		})
 		expect(internalCall).toMatchObject({
 			path: '/v1/internal/mcp/apple-ads/campaigns',
 			method: 'POST',
@@ -726,6 +736,13 @@ describe('Apple Ads MCP tools', () => {
 			offset: '0',
 			organizationId: ORGANIZATION_ID,
 		})
+	})
+
+	test('keyword lookups require keywordId or adGroupId', () => {
+		const selector = { organizationId: ORGANIZATION_ID }
+		const schema = GetAppleAdsKeywordsRequestSchema
+		expect(schema.safeParse({ ...selector, keywordId: 301 }).success).toBe(true)
+		expect(schema.safeParse(selector).success).toBe(false)
 	})
 
 	test('get_apple_ads_keywords requires workspace:read and fetches keywords', async () => {
