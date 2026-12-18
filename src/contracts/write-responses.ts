@@ -1,5 +1,10 @@
 import { z } from 'zod'
 import { AppleWebhookStatusSchema } from '../contracts'
+import {
+	MerchantFactHoldbackMinutes,
+	RefundConsentPolicy,
+	RefundSaverMode,
+} from './write'
 
 const Id = z.uuid()
 const DateTime = z.string().datetime()
@@ -456,47 +461,44 @@ export const DeleteAppleAdsAdGroupResponseSchema = z.union([
 	),
 ])
 
-/**
- * `enabled` and `active` are both here on purpose. The stored row carries `enabled` and `mode`
- * separately, and the dashboard can leave them disagreeing -- the toggle on with the mode left at
- * `do_not_handle` reads as configured and answers Apple nothing. `active` is the honest summary of
- * the pair, and `effect` says in one sentence what happens today.
- */
-const RefundSaverViewSchema = z
-	.object({
-		app: z.object({ id: Id, name: z.string(), platform: z.string() }).strict(),
-		mode: z.enum([
-			'do_not_handle',
-			'submit_consumption_data',
-			'prefer_decline',
-			'prefer_grant_full',
-		]),
-		consentPolicy: z.enum(['opt_out', 'opt_in']),
-		enabled: z.boolean(),
-		active: z.boolean(),
-		effect: z.string(),
-		appleWebhook: AppleWebhookStatusSchema.nullable(),
-		// False means Apple's refund question never reaches AppActor, so nothing can be turned on --
-		// but turning OFF stays available, which is why this gates only one direction.
-		canEnable: z.boolean(),
-		links: z
-			.object({ dashboard: z.url(), appleWebhookSetup: z.url() })
-			.strict(),
-	})
-	.strict()
+const RefundApp = z.strictObject({ id: Id, name: z.string() })
+const RefundSaverView = z.strictObject({
+	mode: RefundSaverMode,
+	enabled: z.boolean(),
+	active: z.boolean(),
+	effect: z.string(),
+})
+const AppleRefundSaverView = RefundSaverView.extend({
+	app: RefundApp.extend({ platform: z.literal('ios') }),
+	consentPolicy: RefundConsentPolicy,
+	appleWebhook: AppleWebhookStatusSchema.nullable(),
+	canEnable: z.boolean(),
+	links: z.strictObject({ dashboard: z.url(), appleWebhookSetup: z.url() }),
+})
+const GoogleRefundSaverView = RefundSaverView.extend({
+	app: RefundApp.extend({ platform: z.literal('android') }),
+	merchantFactHoldbackMinutes: MerchantFactHoldbackMinutes,
+	includeUsageEvents: z.boolean(),
+	globalReviewEnabled: z.boolean(),
+	links: z.strictObject({ dashboard: z.url() }),
+})
+export const RefundSaverResponseSchema = z.union([
+	AppleRefundSaverView,
+	GoogleRefundSaverView,
+])
 
-export const RefundSaverResponseSchema = RefundSaverViewSchema
+const refundSaverChange = {
+	previousMode: RefundSaverMode,
+	previousEffect: z.string(),
+	changed: z.array(z.string()),
+}
 
 export const ManageRefundSaverResponseSchema = successfulOperation(
 	'update',
-	RefundSaverViewSchema.extend({
-		previousMode: z.string(),
-		previousEffect: z.string(),
-		// `mode` alone cannot answer "did anything change": `enabled` is derived from it and
-		// `consentPolicy` rides along, and re-sending the current mode with a new consent policy is the
-		// ONLY way to change that policy from here.
-		changed: z.array(z.string()),
-	}).strict(),
+	z.union([
+		AppleRefundSaverView.extend(refundSaverChange),
+		GoogleRefundSaverView.extend(refundSaverChange),
+	]),
 )
 
 export type CreateProjectResponse = z.infer<typeof CreateProjectResponseSchema>

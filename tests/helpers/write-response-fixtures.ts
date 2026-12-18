@@ -319,7 +319,7 @@ export function credentialActionRequired(
 	}
 }
 
-/** Mirrors `buildMcpRefundSaverView` in appactor-final-api/src/services/admin/mcp-refunds.service.ts. */
+/** iOS Refund Saver view. */
 export function refundSaverView(
 	overrides: Partial<{
 		mode: string

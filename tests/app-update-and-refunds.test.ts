@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { ManageRefundSaverRequestSchema } from '../src/contracts/write'
+import { RefundSaverResponseSchema } from '../src/contracts/write-responses'
 import {
 	createMcpAppFixture,
 	issueAccessToken,
@@ -13,6 +15,7 @@ import {
 	ids,
 	refundSaverChange,
 	refundSaverView,
+	succeeded,
 	updateOutcome,
 } from './helpers/write-response-fixtures'
 
@@ -177,13 +180,136 @@ describe('update_app', () => {
 	})
 })
 
-const refundArgs = {
+const refundTarget = {
 	organizationId: ids.organization,
-	idempotencyKey: 'refund-saver-1',
 	appId: ids.resource,
+}
+const refundArgs = { ...refundTarget, idempotencyKey: 'refund-saver-1' }
+const androidView = {
+	app: { id: ids.resource, name: 'Example App', platform: 'android' },
+	mode: 'prefer_decline',
+	enabled: true,
+	merchantFactHoldbackMinutes: 0,
+	includeUsageEvents: false,
+	globalReviewEnabled: true,
+	active: true,
+	effect: 'AppActor asks Google Play to DECLINE the refund.',
+	links: { dashboard: 'https://dashboard.example.com/apps/example' },
 }
 
 describe('Refund Saver tools', () => {
+	test('accepts individual options without defaulting omitted settings', () => {
+		for (const settings of [
+			{ merchantFactHoldbackMinutes: 720 },
+			{ includeUsageEvents: true },
+			{ consentPolicy: 'opt_out' },
+		] as const) {
+			const args = {
+				...refundArgs,
+				mode: 'submit_consumption_data',
+				...settings,
+			} as const
+			expect(ManageRefundSaverRequestSchema.parse(args)).toEqual(args)
+		}
+	})
+
+	test('requires the response fields for the app platform', () => {
+		const ios = refundSaverView()
+		for (const invalid of [
+			{ ...ios, app: androidView.app },
+			{ ...androidView, app: ios.app },
+			{ ...androidView, globalReviewEnabled: undefined },
+			{ ...ios, includeUsageEvents: false },
+			{ ...androidView, consentPolicy: ios.consentPolicy },
+		]) {
+			expect(RefundSaverResponseSchema.safeParse(invalid).success).toBe(false)
+		}
+	})
+
+	test('reports inactive Android reviews even when the app is enabled', async () => {
+		const data = {
+			...androidView,
+			merchantFactHoldbackMinutes: 720,
+			globalReviewEnabled: false,
+			active: false,
+			effect: 'Google Play refund review is globally disabled.',
+		}
+		const fixture = await createMcpAppFixture(async () =>
+			Response.json({ data, requestId: 'request-android-read' }),
+		)
+		const { body } = await call(
+			fixture,
+			'refunds:read',
+			'get_refund_saver',
+			refundTarget,
+		)
+		expect(body.result?.structuredContent).toEqual(data)
+		const text = body.result?.content?.[0]?.text as string
+		expect(text).toContain('Refund Saver is OFF')
+		expect(text).toContain(data.effect)
+		expect(text).toContain('720 minutes')
+		expect(text).not.toMatch(/Apple|Consent|undefined/)
+	})
+
+	test('forwards zero and false on an Android settings-only change', async () => {
+		const args = {
+			...refundArgs,
+			mode: 'prefer_decline',
+			merchantFactHoldbackMinutes: 0,
+			includeUsageEvents: false,
+		}
+		const data = succeeded('update', {
+			...androidView,
+			previousMode: androidView.mode,
+			previousEffect: androidView.effect,
+			changed: ['merchantFactHoldbackMinutes', 'includeUsageEvents'],
+		})
+		const bodies: unknown[] = []
+		const fixture = await createMcpAppFixture(async (request) => {
+			bodies.push(await request.json())
+			return Response.json({ data, requestId: 'request-android-write' })
+		})
+		const { body } = await call(
+			fixture,
+			'refunds:write',
+			'manage_refund_saver',
+			args,
+		)
+		expect(bodies).toEqual([args])
+		expect(body.result?.structuredContent).toEqual(data)
+		const text = body.result?.content?.[0]?.text as string
+		expect(text).toContain('includeUsageEvents')
+		expect(text).not.toMatch(/Apple|Consent|undefined|nothing changed/)
+	})
+
+	test('preserves Android readiness and outcome confidence in refund analytics', async () => {
+		const data = {
+			googleReadiness: {
+				globalReviewEnabled: true,
+				pendingAcknowledgeCount: 1,
+			},
+			outcomeObservation: {
+				confidenceBreakdown: { confirmed: 2, unresolved: 1 },
+			},
+		}
+		const fixture = await createMcpAppFixture(async () =>
+			Response.json({
+				data: {
+					kind: 'refund_defense',
+					data,
+					generatedAt: new Date().toISOString(),
+				},
+				requestId: 'request-analytics',
+			}),
+		)
+		const { body } = await call(fixture, 'analytics:read', 'query_analytics', {
+			...refundTarget,
+			kind: 'refund_defense',
+			windowDays: 28,
+		})
+		expect(body.result?.structuredContent?.data).toEqual(data)
+	})
+
 	test('get_refund_saver does not claim to be read-only', async () => {
 		// Reading it advances the Apple webhook verification the answer is about: it
 		// asks Apple whether the test notification arrived and starts a new one if
@@ -340,25 +466,36 @@ describe('Refund Saver tools', () => {
 		)
 	})
 
-	test('refuses a consent policy the API has no meaning for, without asking the API', async () => {
-		// Asserting isError alone proves nothing here: the fixture's fetcher throws for every request, so
-		// a schema that had silently forwarded 'maybe' would produce the same isError: true.
+	test('rejects invalid refund settings before calling the API', async () => {
 		let upstreamCalls = 0
 		const fixture = await createMcpAppFixture(async () => {
 			upstreamCalls += 1
 			throw new Error('An invalid request must not reach the API.')
 		})
-		const { body } = await call(
-			fixture,
-			'refunds:write',
-			'manage_refund_saver',
-			{
-				...refundArgs,
-				mode: 'prefer_decline',
-				consentPolicy: 'maybe',
-			},
-		)
-		expect(body.result?.isError).toBe(true)
+		for (const invalid of [
+			{ mode: undefined },
+			{ mode: 'prefer_grant_full' },
+			{ enabled: false },
+			{ consentPolicy: 'maybe' },
+			{ merchantFactHoldbackMinutes: -1 },
+			{ merchantFactHoldbackMinutes: 721 },
+			{ merchantFactHoldbackMinutes: 0.5 },
+			{ includeUsageEvents: 'false' },
+			{ consentPolicy: 'opt_in', includeUsageEvents: false },
+			{ consentPolicy: 'opt_out', merchantFactHoldbackMinutes: 0 },
+		]) {
+			const { body } = await call(
+				fixture,
+				'refunds:write',
+				'manage_refund_saver',
+				{
+					...refundArgs,
+					mode: 'prefer_decline',
+					...invalid,
+				},
+			)
+			expect(body.result?.isError).toBe(true)
+		}
 		expect(upstreamCalls).toBe(0)
 	})
 
@@ -385,33 +522,32 @@ describe('Refund Saver tools', () => {
 		})
 	})
 
-	test('does not call a consent-policy-only change a no-op', async () => {
-		// Re-sending the current mode with a new consentPolicy is the ONLY way to change that policy, so
-		// deciding "nothing changed" from the mode alone denied the one write that field exists for.
-		const fixture = await createMcpAppFixture(async () =>
-			Response.json({
+	test('forwards and reports an iOS consent-policy-only change', async () => {
+		const consentPolicy = 'opt_in'
+		const args = { ...refundArgs, mode: 'prefer_decline', consentPolicy }
+		const bodies: unknown[] = []
+		const fixture = await createMcpAppFixture(async (request) => {
+			bodies.push(await request.json())
+			return Response.json({
 				data: refundSaverChange({
 					previousMode: 'prefer_decline',
-					consentPolicy: 'opt_in',
+					consentPolicy,
 					changed: ['consentPolicy'],
 				}),
 				requestId: 'request-consent',
-			}),
-		)
+			})
+		})
 		const { body } = await call(
 			fixture,
 			'refunds:write',
 			'manage_refund_saver',
-			{
-				...refundArgs,
-				mode: 'prefer_decline',
-				consentPolicy: 'opt_in',
-			},
+			args,
 		)
+		expect(bodies).toEqual([args])
 		const text = body.result?.content?.[0]?.text as string
 		expect(text).not.toContain('nothing changed')
 		expect(text).toContain('consentPolicy')
-		expect(text).toContain('opt_in')
+		expect(text).toContain(consentPolicy)
 	})
 })
 

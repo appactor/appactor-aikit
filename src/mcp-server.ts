@@ -118,7 +118,7 @@ export function createAppActorMcpServer(
 		{
 			title: 'Query AppActor Analytics',
 			description:
-				'Read AppActor dashboard analytics for an accessible organization, project, or app. This tool is read-only.',
+				'Read AppActor dashboard analytics for an accessible organization, project, or app. Use refund_defense with appId and windowDays for iOS or Android. Android includes data.googleReadiness and data.outcomeObservation.confidenceBreakdown. This tool is read-only.',
 			inputSchema: AnalyticsRequestSchema,
 			outputSchema: z.object({
 				kind: z.string(),
