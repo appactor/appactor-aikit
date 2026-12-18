@@ -19,13 +19,13 @@ import {
 const REFUND_ENABLE_RULES =
 	'Enabling Refund Saver on iOS requires a verified App Store Server Notifications webhook. On Android, Google Play reviews run only when globalReviewEnabled is true.'
 
-const GET_REFUND_SAVER_DESCRIPTION = `Read Refund Saver for one iOS or Android app. Report active and effect alongside the stored mode and enabled flag. iOS includes consentPolicy and advances Apple webhook verification. Android includes merchantFactHoldbackMinutes, includeUsageEvents and globalReviewEnabled. ${REFUND_ENABLE_RULES}`
+const GET_REFUND_SAVER_DESCRIPTION = `Read Refund Saver for one iOS or Android app. Report active and effect alongside the stored mode and enabled flag. iOS includes consentPolicy and advances Apple webhook verification. Android reports includeUsageEvents and globalReviewEnabled. ${REFUND_ENABLE_RULES}`
 
-const MANAGE_REFUND_SAVER_DESCRIPTION = `Set how an iOS or Android app responds to refund requests. The mode determines enabled. Omit optional settings to keep their values. Use consentPolicy (opt_in or opt_out) only on iOS and merchantFactHoldbackMinutes or includeUsageEvents only on Android. ${REFUND_ENABLE_RULES} For prefer_grant_full, ask the user to confirm in a message of their own before passing confirmAppName. A granted refund cannot be reversed.`
+const MANAGE_REFUND_SAVER_DESCRIPTION = `Set how an iOS or Android app responds to refund requests. The mode determines enabled. Omit optional settings to keep their values. Use consentPolicy (opt_in or opt_out) only on iOS and includeUsageEvents only on Android. ${REFUND_ENABLE_RULES} For prefer_grant_full, ask the user to confirm in a message of their own before passing confirmAppName. A granted refund cannot be reversed.`
 
 function platformSettings(view: RefundSaverResponse) {
 	if ('globalReviewEnabled' in view) {
-		return `Merchant fact holdback: ${view.merchantFactHoldbackMinutes} minutes. Usage events: ${view.includeUsageEvents ? 'included' : 'excluded'}.`
+		return `Usage events: ${view.includeUsageEvents ? 'included' : 'excluded'}.`
 	}
 	const gate = view.canEnable
 		? ''

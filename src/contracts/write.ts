@@ -351,7 +351,6 @@ export const RefundSaverMode = z.enum([
 	'prefer_grant_full',
 ])
 export const RefundConsentPolicy = z.enum(['opt_out', 'opt_in'])
-export const MerchantFactHoldbackMinutes = z.number().int().min(0).max(720)
 
 export const ManageRefundSaverRequestSchema = z
 	.object({
@@ -364,10 +363,6 @@ export const ManageRefundSaverRequestSchema = z
 		consentPolicy: RefundConsentPolicy.optional().describe(
 			'iOS only. opt_in requires explicit consent before sending consumption data to Apple. opt_out assumes consent unless the customer opts out. Omit to preserve the current policy.',
 		),
-		merchantFactHoldbackMinutes:
-			MerchantFactHoldbackMinutes.optional().describe(
-				'Android only. Minutes to wait for merchant facts before responding to Google Play (0–720).',
-			),
 		includeUsageEvents: z
 			.boolean()
 			.optional()
@@ -395,8 +390,7 @@ export const ManageRefundSaverRequestSchema = z
 	.refine(
 		(request) =>
 			request.consentPolicy === undefined ||
-			(request.merchantFactHoldbackMinutes === undefined &&
-				request.includeUsageEvents === undefined),
+			request.includeUsageEvents === undefined,
 		{
 			path: ['consentPolicy'],
 			message: 'Cannot combine iOS and Android refund settings.',

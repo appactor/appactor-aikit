@@ -1,10 +1,6 @@
 import { z } from 'zod'
 import { AppleWebhookStatusSchema } from '../contracts'
-import {
-	MerchantFactHoldbackMinutes,
-	RefundConsentPolicy,
-	RefundSaverMode,
-} from './write'
+import { RefundConsentPolicy, RefundSaverMode } from './write'
 
 const Id = z.uuid()
 const DateTime = z.string().datetime()
@@ -477,7 +473,6 @@ const AppleRefundSaverView = RefundSaverView.extend({
 })
 const GoogleRefundSaverView = RefundSaverView.extend({
 	app: RefundApp.extend({ platform: z.literal('android') }),
-	merchantFactHoldbackMinutes: MerchantFactHoldbackMinutes,
 	includeUsageEvents: z.boolean(),
 	globalReviewEnabled: z.boolean(),
 	links: z.strictObject({ dashboard: z.url() }),

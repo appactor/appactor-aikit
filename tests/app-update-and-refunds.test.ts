@@ -189,7 +189,6 @@ const androidView = {
 	app: { id: ids.resource, name: 'Example App', platform: 'android' },
 	mode: 'prefer_decline',
 	enabled: true,
-	merchantFactHoldbackMinutes: 0,
 	includeUsageEvents: false,
 	globalReviewEnabled: true,
 	active: true,
@@ -200,7 +199,6 @@ const androidView = {
 describe('Refund Saver tools', () => {
 	test('accepts individual options without defaulting omitted settings', () => {
 		for (const settings of [
-			{ merchantFactHoldbackMinutes: 720 },
 			{ includeUsageEvents: true },
 			{ consentPolicy: 'opt_out' },
 		] as const) {
@@ -218,6 +216,7 @@ describe('Refund Saver tools', () => {
 		for (const invalid of [
 			{ ...ios, app: androidView.app },
 			{ ...androidView, app: ios.app },
+			{ ...androidView, includeUsageEvents: undefined },
 			{ ...androidView, globalReviewEnabled: undefined },
 			{ ...ios, includeUsageEvents: false },
 			{ ...androidView, consentPolicy: ios.consentPolicy },
@@ -229,7 +228,6 @@ describe('Refund Saver tools', () => {
 	test('reports inactive Android reviews even when the app is enabled', async () => {
 		const data = {
 			...androidView,
-			merchantFactHoldbackMinutes: 720,
 			globalReviewEnabled: false,
 			active: false,
 			effect: 'Google Play refund review is globally disabled.',
@@ -247,22 +245,21 @@ describe('Refund Saver tools', () => {
 		const text = body.result?.content?.[0]?.text as string
 		expect(text).toContain('Refund Saver is OFF')
 		expect(text).toContain(data.effect)
-		expect(text).toContain('720 minutes')
+		expect(text).toContain('Usage events: excluded.')
 		expect(text).not.toMatch(/Apple|Consent|undefined/)
 	})
 
-	test('forwards zero and false on an Android settings-only change', async () => {
+	test('forwards false on an Android settings-only change', async () => {
 		const args = {
 			...refundArgs,
 			mode: 'prefer_decline',
-			merchantFactHoldbackMinutes: 0,
 			includeUsageEvents: false,
 		}
 		const data = succeeded('update', {
 			...androidView,
 			previousMode: androidView.mode,
 			previousEffect: androidView.effect,
-			changed: ['merchantFactHoldbackMinutes', 'includeUsageEvents'],
+			changed: ['includeUsageEvents'],
 		})
 		const bodies: unknown[] = []
 		const fixture = await createMcpAppFixture(async (request) => {
@@ -477,12 +474,8 @@ describe('Refund Saver tools', () => {
 			{ mode: 'prefer_grant_full' },
 			{ enabled: false },
 			{ consentPolicy: 'maybe' },
-			{ merchantFactHoldbackMinutes: -1 },
-			{ merchantFactHoldbackMinutes: 721 },
-			{ merchantFactHoldbackMinutes: 0.5 },
 			{ includeUsageEvents: 'false' },
 			{ consentPolicy: 'opt_in', includeUsageEvents: false },
-			{ consentPolicy: 'opt_out', merchantFactHoldbackMinutes: 0 },
 		]) {
 			const { body } = await call(
 				fixture,
