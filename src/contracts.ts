@@ -261,7 +261,7 @@ export const AnalyticsRequestSchema = z
 		AnalyticsScopeSchema.extend({
 			kind: z.literal('refund_defense'),
 			appId: InputId,
-			windowDays: z.number().int().min(1).max(90).default(28),
+			windowDays: z.number().int().min(1).max(180).default(28),
 		}),
 	])
 	.superRefine((request, context) => {
