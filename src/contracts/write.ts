@@ -344,26 +344,35 @@ export const UpdateAppRequestSchema = z
 		'Send only the fields you want to change. A field you omit is not written at all, so changing the credential cannot clear the bundle id.',
 	)
 
+export const RefundSaverMode = z.enum([
+	'do_not_handle',
+	'submit_consumption_data',
+	'prefer_decline',
+	'prefer_grant_full',
+])
+export const RefundConsentPolicy = z.enum(['opt_out', 'opt_in'])
+export const MerchantFactHoldbackMinutes = z.number().int().min(0).max(720)
+
 export const ManageRefundSaverRequestSchema = z
 	.object({
 		organizationId: OrganizationId,
 		idempotencyKey: IdempotencyKey,
 		appId: ResourceId,
-		mode: z
-			.enum([
-				'do_not_handle',
-				'submit_consumption_data',
-				'prefer_decline',
-				'prefer_grant_full',
-			])
-			.describe(
-				'What AppActor answers when Apple asks whether to refund a purchase. do_not_handle: answer nothing, which turns Refund Saver off. submit_consumption_data: send how much was consumed without asking for an outcome. prefer_decline: ask Apple to decline the refund. prefer_grant_full: ask Apple to grant it in full — this gives customer money back and cannot be reversed.',
+		mode: RefundSaverMode.describe(
+			'do_not_handle disables Refund Saver. Other modes enable it. Use submit_consumption_data for a neutral response, prefer_decline to request denial, or prefer_grant_full to request a full refund.',
+		),
+		consentPolicy: RefundConsentPolicy.optional().describe(
+			'iOS only. opt_in requires explicit consent before sending consumption data to Apple. opt_out assumes consent unless the customer opts out. Omit to preserve the current policy.',
+		),
+		merchantFactHoldbackMinutes:
+			MerchantFactHoldbackMinutes.optional().describe(
+				'Android only. Minutes to wait for merchant facts before responding to Google Play (0–720).',
 			),
-		consentPolicy: z
-			.enum(['opt_out', 'opt_in'])
+		includeUsageEvents: z
+			.boolean()
 			.optional()
 			.describe(
-				"Whether a customer's consumption data may be sent to Apple. Leave it out unless the user asks: omitting it keeps whatever is already set, and an app that was never configured is already opt_out.",
+				'Android only. Whether to include usage events in Google Play refund reviews.',
 			),
 		confirmAppName: z
 			.string()
@@ -371,10 +380,28 @@ export const ManageRefundSaverRequestSchema = z
 			.max(255)
 			.optional()
 			.describe(
-				"Required for prefer_grant_full only, and must be the app's exact name. Ask the user to confirm in a message of their own before sending it; a granted refund cannot be taken back.",
+				"Required for prefer_grant_full. Use the app's exact name after the user explicitly confirms the change.",
 			),
 	})
 	.strict()
+	.refine(
+		(request) =>
+			request.mode !== 'prefer_grant_full' || request.confirmAppName?.trim(),
+		{
+			path: ['confirmAppName'],
+			message: 'Confirm the app name for prefer_grant_full.',
+		},
+	)
+	.refine(
+		(request) =>
+			request.consentPolicy === undefined ||
+			(request.merchantFactHoldbackMinutes === undefined &&
+				request.includeUsageEvents === undefined),
+		{
+			path: ['consentPolicy'],
+			message: 'Cannot combine iOS and Android refund settings.',
+		},
+	)
 
 export type ManageProductsRequest = z.infer<typeof ManageProductsRequestSchema>
 export type ManageEntitlementsRequest = z.infer<
